@@ -130,21 +130,6 @@ impl RemoteRuntime {
         Ok(info)
     }
 
-    pub async fn close_sftp(&self, app: &AppHandle, sftp_id: &str) -> AppResult<()> {
-        let record = self
-            .sftp_sessions
-            .write()
-            .await
-            .remove(sftp_id)
-            .ok_or_else(|| AppError::missing_sftp(sftp_id))?;
-        record.begin_close();
-        self.cancel_transfers_for_sftp_ids(app, &[sftp_id.to_string()], "SFTP 已关闭")
-            .await;
-        record.close().await;
-        crate::errors::forget_resource_label(sftp_id);
-        Ok(())
-    }
-
     pub async fn sftp_list(&self, sftp_id: &str, path: String) -> AppResult<Vec<RemoteFileEntry>> {
         let sftp_record = self.sftp_record(sftp_id).await?;
         let sftp = sftp_record.session.clone();
@@ -451,6 +436,11 @@ impl RemoteRuntime {
 
         let target_metadata = match sftp.symlink_metadata(to.to_string()).await {
             Ok(metadata) => Some(metadata),
+            Err(russh_sftp::client::error::Error::Status(status))
+                if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile =>
+            {
+                None
+            }
             Err(metadata_error) => match sftp.try_exists(to.to_string()).await {
                 Ok(false) => None,
                 Ok(true) => return Err(remote_error(metadata_error)),
@@ -476,9 +466,18 @@ impl RemoteRuntime {
             preserved.gid = metadata.gid;
             preserved.permissions = metadata.permissions.map(|mode| mode & 0o7777);
             // 提交时使用远端当前时间，不能将旧文件的时间复制到新内容上。
-            sftp.set_metadata(from.to_string(), preserved)
-                .await
-                .map_err(remote_error)?;
+            // 非 root 用户覆盖他人拥有的组可写文件时 chown 会报权限不足，此时降级为仅同步权限位。
+            if let Err(full_err) = sftp.set_metadata(from.to_string(), preserved).await {
+                let mut perms_only = FileAttributes::empty();
+                perms_only.permissions = metadata.permissions.map(|mode| mode & 0o7777);
+                if perms_only.permissions.is_some() {
+                    if let Err(perm_err) = sftp.set_metadata(from.to_string(), perms_only).await {
+                        log::debug!("保留远端文件权限失败（已忽略，继续提交）: full={full_err}, perm={perm_err}");
+                    }
+                } else {
+                    log::debug!("保留远端文件属主失败（已忽略，继续提交）: {full_err}");
+                }
+            }
         }
 
         let connection_id = sftp_record.info.connection_id;

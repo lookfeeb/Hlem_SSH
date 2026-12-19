@@ -36,8 +36,6 @@ export const appApi = {
   updateRepo: () => DEFAULT_UPDATE_REPO,
   checkUpdate: (currentVersion: string, currentArch = "") =>
     call<UpdateInfo | null>("check_update", { currentVersion, currentArch }, { retries: 1, timeoutMs: 45_000 }),
-  downloadUpdate: (url: string, fileName?: string | null) =>
-    call<string>("download_update", { url, fileName }, { timeoutMs: 15 * 60_000 }),
   downloadSignedUpdate: (url: string, fileName?: string | null, sha256?: string | null) =>
     call<string>("download_update", { url, fileName, sha256 }, { timeoutMs: 15 * 60_000 }),
   installUpdate: (installerPath: string) => call<void>("install_update", { installerPath }, { timeoutMs: 5 * 60_000 }),

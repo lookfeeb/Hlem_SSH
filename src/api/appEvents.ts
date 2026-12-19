@@ -2,7 +2,7 @@ import { listenEvent } from "./bridge";
 import type { ApiLogEntry, ApiServerInfo } from "./appApi";
 import type { ConfigSnapshot } from "../types";
 
-type TrayAction = "lock" | "settings" | "backup" | "backupNow";
+type TrayAction = "settings" | "backup" | "backupNow";
 type Unlisten = () => void;
 
 export const appEvents = {

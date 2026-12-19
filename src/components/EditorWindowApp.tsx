@@ -16,7 +16,7 @@ import { App as AntdApp, Button, ConfigProvider, Modal, Spin, message, theme } f
 import zhCN from "antd/locale/zh_CN";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CSSProperties } from "react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { isTauriRuntime } from "../api/runtime";
 import { EDITOR_CHANNEL_NAME, type EditorChannelMessage } from "../lib/editorChannel";
 import { detectFileLanguage } from "../lib/fileLanguage";
@@ -163,7 +163,13 @@ export function EditorWindowApp() {
       }
       if (payload.type === "addTab") {
         const tab = createEditorTab(payload);
-        setTabs((current) => current.some((item) => item.key === tab.key) ? current : [...current, tab]);
+        // 若标签已打开且无未保存修改，重新打开时同步最新远端内容。
+        setTabs((current) => {
+          const existing = current.find((item) => item.key === tab.key);
+          if (!existing) return [...current, tab];
+          if (isTabDirty(existing) || existing.saving) return current;
+          return current.map((item) => (item.key === tab.key ? { ...tab } : item));
+        });
         setActiveKey(tab.key);
       }
       if (payload.type === "saved") {
@@ -284,20 +290,23 @@ export function EditorWindowApp() {
 
   const activeTab = tabs.find((tab) => tab.key === activeKey);
   const activeDirty = Boolean(activeTab && isTabDirty(activeTab));
+  // 延迟大文件内容元信息计算，避免每次按键同步执行全量 TextEncoder UTF-8 编码与行数扫描。
+  const deferredActiveContent = useDeferredValue(activeTab?.content ?? "");
+  const activeTabPath = activeTab?.path ?? "";
 
   const activeMeta = useMemo(() => {
-    if (!activeTab) return null;
+    if (!activeTabPath) return null;
     return {
-      fileName: getFileName(activeTab.path),
-      parentPath: getParentPath(activeTab.path),
-      segments: getPathSegments(activeTab.path),
-      language: detectFileLanguage(activeTab.path, activeTab.content),
-      size: formatByteSize(activeTab.content),
-      lines: countLines(activeTab.content),
-      encoding: detectTextEncoding(activeTab.content),
-      lineEnding: detectLineEnding(activeTab.content),
+      fileName: getFileName(activeTabPath),
+      parentPath: getParentPath(activeTabPath),
+      segments: getPathSegments(activeTabPath),
+      language: detectFileLanguage(activeTabPath, deferredActiveContent),
+      size: formatByteSize(deferredActiveContent),
+      lines: countLines(deferredActiveContent),
+      encoding: detectTextEncoding(deferredActiveContent),
+      lineEnding: detectLineEnding(deferredActiveContent),
     };
-  }, [activeTab]);
+  }, [activeTabPath, deferredActiveContent]);
 
   const saveTab = useCallback((targetKey: string, closeAfterSave = false) => {
     const tab = tabsRef.current.find((item) => item.key === targetKey);
@@ -385,6 +394,9 @@ export function EditorWindowApp() {
     closeApprovedRef.current = true;
     setWindowClosing(true);
     try {
+      if (channelRef.current) {
+        postEditorMessage(channelRef.current, { type: "close" });
+      }
       if (isTauriRuntime()) {
         await getCurrentWindow().destroy();
       } else {
@@ -420,6 +432,7 @@ export function EditorWindowApp() {
     // injected listener. The explicit API below covers all remaining blank
     // titlebar space, including the connection status area.
     if (target instanceof Element && target.closest("[data-tauri-drag-region]")) return;
+    if (!isTauriRuntime()) return;
     event.preventDefault();
     void getCurrentWindow()
       .startDragging()

@@ -53,7 +53,12 @@ pub async fn write_atomic_async(path: &Path, bytes: &[u8]) -> AppResult<()> {
 pub async fn replace_file_async(source: &Path, target: &Path) -> AppResult<()> {
     #[cfg(windows)]
     {
-        replace_file(source, target)
+        let source = source.to_path_buf();
+        let target = target.to_path_buf();
+        // MoveFileExW(MOVEFILE_WRITE_THROUGH) 会同步刷盘，移入阻塞线程池避免卡住 Tokio 异步工作线程。
+        tokio::task::spawn_blocking(move || replace_file(&source, &target))
+            .await
+            .map_err(|error| AppError::Io(format!("等待文件替换任务失败: {error}")))?
     }
     #[cfg(not(windows))]
     {
@@ -68,7 +73,11 @@ pub async fn replace_file_async(source: &Path, target: &Path) -> AppResult<()> {
 pub async fn move_file_no_replace_async(source: &Path, target: &Path) -> AppResult<()> {
     #[cfg(windows)]
     {
-        move_file_no_replace(source, target)
+        let source = source.to_path_buf();
+        let target = target.to_path_buf();
+        tokio::task::spawn_blocking(move || move_file_no_replace(&source, &target))
+            .await
+            .map_err(|error| AppError::Io(format!("等待文件移动任务失败: {error}")))?
     }
     #[cfg(not(windows))]
     {

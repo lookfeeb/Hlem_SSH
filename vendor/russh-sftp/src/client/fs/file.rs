@@ -152,14 +152,19 @@ impl File {
     /// Maximum payload size for a single READ request, derived from the
     /// negotiated SFTP packet/limits extensions.
     fn max_read_payload(&self) -> u32 {
-        self.features
+        let packet_cap = self
+            .features
+            .limits
+            .and_then(|l| l.packet_len)
+            .map(|len| len.min(self.features.max_packet_len as u64))
+            .unwrap_or(self.features.max_packet_len as u64)
+            .saturating_sub(READ_OVERHEAD_LENGTH as u64);
+        let negotiated = self
+            .features
             .limits
             .and_then(|l| l.read_len)
-            .unwrap_or_else(|| {
-                self.features
-                    .max_packet_len
-                    .saturating_sub(READ_OVERHEAD_LENGTH) as u64
-            }) as u32
+            .unwrap_or(packet_cap);
+        negotiated.min(packet_cap) as u32
     }
 
     /// Send a READ packet and queue its receiver. `push_front` is used to
@@ -369,6 +374,16 @@ impl AsyncRead for File {
                                 self.state.read_eof = true;
                                 return Poll::Ready(Ok(()));
                             }
+                            if got > want {
+                                // 异常服务端返回超长数据时拒绝继续，避免后续管线偏移错位。
+                                self.state.read_inflight.clear();
+                                return Poll::Ready(Err(io::Error::new(
+                                    io::ErrorKind::InvalidData,
+                                    format!(
+                                        "SFTP server returned {got} bytes for a {want}-byte READ"
+                                    ),
+                                )));
+                            }
                             if got < want {
                                 // Short read: queue the missing tail at the
                                 // front so it is served before subsequent
@@ -501,14 +516,21 @@ impl AsyncWrite for File {
             }
         }
 
+        let overhead = (WRITE_OVERHEAD_LENGTH + self.handle.len() as u32) as u64;
+        let packet_cap = self
+            .features
+            .limits
+            .and_then(|l| l.packet_len)
+            .map(|len| len.min(self.features.max_packet_len as u64))
+            .unwrap_or(self.features.max_packet_len as u64)
+            .saturating_sub(overhead);
         let max_write_len = self
             .features
             .limits
             .and_then(|l| l.write_len)
-            .unwrap_or_else(|| {
-                let overhead = WRITE_OVERHEAD_LENGTH + self.handle.len() as u32;
-                self.features.max_packet_len.saturating_sub(overhead) as u64
-            }) as usize;
+            .unwrap_or(packet_cap)
+            .min(packet_cap)
+            .max(1) as usize;
 
         let len = usize::min(buf.len(), max_write_len);
         let data = buf[..len].to_vec();

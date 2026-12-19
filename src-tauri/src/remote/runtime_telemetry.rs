@@ -91,11 +91,18 @@ impl TelemetryStream {
 
         let (tx, rx) = mpsc::channel::<TelemetryFrame>(TELEMETRY_FRAME_CHANNEL_CAPACITY);
         let reader = tokio::spawn(async move {
+            const MAX_TELEMETRY_BUFFER_BYTES: usize = 2 * 1024 * 1024;
             let mut buf: Vec<u8> = Vec::new();
             while let Some(message) = read_half.wait().await {
                 match message {
                     ChannelMsg::Data { data } => {
                         buf.extend_from_slice(&data);
+                        // 限制未成帧缓冲上限，防止异常远端输出无终止标记导致内存无限增长。
+                        if buf.len() > MAX_TELEMETRY_BUFFER_BYTES {
+                            let keep = 64 * 1024;
+                            let drain_len = buf.len().saturating_sub(keep);
+                            buf.drain(..drain_len);
+                        }
                         // Drain as many complete frames as the buffer currently holds.
                         while let Some(boundary) = find_frame_boundary(&buf) {
                             let body =
@@ -150,18 +157,24 @@ impl TelemetryStream {
             return Err(remote_error(error));
         }
 
-        let timeout_dur = Duration::from_millis(timeout_ms.max(500));
-        match timeout(timeout_dur, self.rx.recv()).await {
-            Ok(Some(frame)) if frame.tag == tag => Ok(frame.body),
-            Ok(Some(other)) => Err(AppError::Remote(format!(
-                "遥测帧标签错位：期望 {tag}，收到 {}",
-                other.tag
-            ))),
-            Ok(None) => {
-                self.closed = true;
-                Err(AppError::Remote("遥测通道已关闭".to_string()))
+        let deadline = tokio::time::Instant::now() + Duration::from_millis(timeout_ms.max(500));
+        // 若上一次超时采样迟到返回旧标签帧，跳过旧帧继续等待当前标签，避免连锁错位杀死遥测。
+        loop {
+            match tokio::time::timeout_at(deadline, self.rx.recv()).await {
+                Ok(Some(frame)) if frame.tag == tag => return Ok(frame.body),
+                Ok(Some(other)) => {
+                    log::debug!(
+                        "忽略迟到的旧遥测帧：期望 {tag}，收到 {}",
+                        other.tag
+                    );
+                    continue;
+                }
+                Ok(None) => {
+                    self.closed = true;
+                    return Err(AppError::Remote("遥测通道已关闭".to_string()));
+                }
+                Err(_) => return Err(AppError::Remote(format!("遥测采样超时（{tag}）"))),
             }
-            Err(_) => Err(AppError::Remote(format!("遥测采样超时（{tag}）"))),
         }
     }
 
@@ -237,9 +250,18 @@ fn memchr_subslice(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     if needle.is_empty() || haystack.len() < needle.len() {
         return None;
     }
-    haystack
-        .windows(needle.len())
-        .position(|window| window == needle)
+    let first = needle[0];
+    let mut offset = 0;
+    let last_start = haystack.len() - needle.len();
+    while offset <= last_start {
+        let rel = memchr::memchr(first, &haystack[offset..=last_start])?;
+        let pos = offset + rel;
+        if &haystack[pos..pos + needle.len()] == needle {
+            return Some(pos);
+        }
+        offset = pos + 1;
+    }
+    None
 }
 
 impl RemoteRuntime {
@@ -289,67 +311,6 @@ impl RemoteRuntime {
             failed_samples,
             measured_at: now(),
         })
-    }
-
-    pub async fn telemetry_snapshot(&self, connection_id: &str) -> AppResult<ServerTelemetry> {
-        let connection = self.connection(connection_id).await?;
-        let fallback_ip = connection.info.host;
-        let mut snapshot = empty_telemetry(&fallback_ip, 0);
-        let latency_ms = measure_ssh_latency(&connection.handle)
-            .await
-            .map(latency_for_telemetry)
-            .unwrap_or(0);
-        let mut base = self
-            .telemetry_sample(
-                connection_id,
-                TELEMETRY_BASE_COMMAND,
-                TELEMETRY_FAST_TIMEOUT_MS,
-                &fallback_ip,
-            )
-            .await?;
-        base.snapshot.network.latency_ms = latency_ms;
-        let mut last_network: Option<(Vec<NetworkBytes>, Instant)> = None;
-        let mut last_cpu: Option<CpuTicks> = None;
-        merge_telemetry(&mut snapshot, base, true, &mut last_network, &mut last_cpu);
-
-        for (command, timeout_ms) in [
-            (TELEMETRY_PROCESS_COMMAND, TELEMETRY_FAST_TIMEOUT_MS),
-            (TELEMETRY_DISK_COMMAND, TELEMETRY_FAST_TIMEOUT_MS),
-            (TELEMETRY_IP_COMMAND, TELEMETRY_SLOW_TIMEOUT_MS),
-        ] {
-            if let Ok(sample) = self
-                .telemetry_sample(connection_id, command, timeout_ms, &fallback_ip)
-                .await
-            {
-                merge_telemetry(
-                    &mut snapshot,
-                    sample,
-                    false,
-                    &mut last_network,
-                    &mut last_cpu,
-                );
-            }
-        }
-
-        Ok(snapshot)
-    }
-
-    pub(super) async fn telemetry_sample(
-        &self,
-        connection_id: &str,
-        command: &str,
-        timeout_ms: u64,
-        fallback_ip: &str,
-    ) -> AppResult<ParsedTelemetry> {
-        let started = Instant::now();
-        let result = self
-            .exec_on_connection(connection_id, command.to_string(), Some(timeout_ms))
-            .await?;
-        Ok(parse_telemetry_body(
-            &result.stdout,
-            fallback_ip,
-            started.elapsed().as_millis(),
-        ))
     }
 
     pub async fn telemetry_start(

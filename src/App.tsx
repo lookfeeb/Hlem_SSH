@@ -249,10 +249,23 @@ function App() {
     [activeSessionId, openSessions],
   );
   const activeConfigId = activeSession ? remoteSessionConfigId(activeSession) : "";
-  const sidebarSessions = useMemo(
-    () => configSessions.map((session) => sessionForSidebar(session, sessions, activeSessionId)),
-    [activeSessionId, configSessions, sessions],
+  const sortedBackupRecords = useMemo(
+    () =>
+      [...(configSnapshot?.data.backupRecords ?? [])].sort(
+        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+      ),
+    [configSnapshot?.data.backupRecords],
   );
+  const sidebarSessions = useMemo(() => {
+    const byConfigId = new Map<string, RemoteSession[]>();
+    for (const session of sessions) {
+      const configId = remoteSessionConfigId(session);
+      const list = byConfigId.get(configId);
+      if (list) list.push(session);
+      else byConfigId.set(configId, [session]);
+    }
+    return configSessions.map((session) => sessionForSidebar(session, byConfigId.get(session.id) ?? [], activeSessionId));
+  }, [activeSessionId, configSessions, sessions]);
   const {
     sessionModal,
     addSession,
@@ -873,8 +886,7 @@ function App() {
               transfers={transfers}
               sessions={sessions}
               saveRecords={fileSaveRecords}
-              backupRecords={[...(configSnapshot?.data.backupRecords ?? [])]
-                .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())}
+              backupRecords={sortedBackupRecords}
               canUpload={Boolean(activeSession?.sftpId)}
               onClose={() => setTransferCenterOpen(false)}
               onPause={(id) => void pauseTransfer(id)}
@@ -972,7 +984,13 @@ function App() {
               mode={sessionModal.mode}
               initialValue={sessionModal.input}
               groups={configSnapshot.data.groups}
-              existingSessions={configSnapshot.data.sessions.map((s) => ({ id: s.id, name: s.name, host: s.host }))}
+              existingSessions={configSnapshot.data.sessions.map((s) => ({
+                id: s.id,
+                name: s.name,
+                host: s.host,
+                port: s.port,
+                username: s.username,
+              }))}
               editingSessionId={sessionModal.mode === "edit" ? sessionModal.sessionId : undefined}
               onCancel={closeSessionConfigModal}
               onCreateGroup={createSessionGroup}
@@ -988,8 +1006,7 @@ function App() {
 
 export default App;
 
-function sessionForSidebar(configSession: RemoteSession, sessions: RemoteSession[], activeSessionId: string): RemoteSession {
-  const related = sessions.filter((session) => remoteSessionConfigId(session) === configSession.id);
+function sessionForSidebar(configSession: RemoteSession, related: RemoteSession[], activeSessionId: string): RemoteSession {
   const activeRelated = related.find((session) => session.id === activeSessionId);
   const connecting = related.find((session) => session.state === "connecting");
   const connected = activeRelated?.state === "connected"

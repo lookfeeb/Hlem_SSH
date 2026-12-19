@@ -110,13 +110,18 @@ export function CodeEditor({
       setContextMenu(null);
     };
     const close = () => setContextMenu(null);
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setContextMenu(null);
+    };
     window.addEventListener("pointerdown", closeOnPointer, true);
     window.addEventListener("blur", close);
     window.addEventListener("scroll", close, true);
+    window.addEventListener("keydown", closeOnEscape, true);
     return () => {
       window.removeEventListener("pointerdown", closeOnPointer, true);
       window.removeEventListener("blur", close);
       window.removeEventListener("scroll", close, true);
+      window.removeEventListener("keydown", closeOnEscape, true);
     };
   }, [contextMenu]);
 
@@ -161,13 +166,28 @@ export function CodeEditor({
       changes: { from: selection.from, to: selection.to, insert: replacement },
       selection: EditorSelection.cursor(selection.from + replacement.length),
     });
-    onChange(view.state.doc.toString());
     setSafeTimeout(() => findNext(1), 0);
   }
 
   function replaceAll() {
-    if (!query) return;
-    onChange(value.split(query).join(replacement));
+    if (!query || readOnly) return;
+    const view = viewRef.current;
+    if (!view) return;
+    // 通过单次 CodeMirror 事务执行大小写不敏感的全部替换，保留撤销栈与光标状态。
+    const text = view.state.doc.toString();
+    const needle = query.toLowerCase();
+    const haystack = text.toLowerCase();
+    const changes: { from: number; to: number; insert: string }[] = [];
+    let offset = 0;
+    while (offset <= haystack.length - needle.length) {
+      const idx = haystack.indexOf(needle, offset);
+      if (idx < 0) break;
+      changes.push({ from: idx, to: idx + query.length, insert: replacement });
+      offset = idx + query.length;
+    }
+    if (changes.length === 0) return;
+    view.dispatch({ changes });
+    view.focus();
   }
 
   function goLine() {
@@ -180,7 +200,11 @@ export function CodeEditor({
 
   function formatJson() {
     if (!onFormatJson) return;
-    onFormatJson(JSON.stringify(JSON.parse(value), null, 2));
+    try {
+      onFormatJson(JSON.stringify(JSON.parse(value), null, 2));
+    } catch (error) {
+      message.error(`JSON 格式化失败：${getErrorMessage(error)}`);
+    }
   }
 
   function undoLastEdit() {
@@ -269,7 +293,8 @@ export function CodeEditor({
     const view = viewRef.current;
     if (!view || readOnly) return;
     const line = view.state.doc.lineAt(view.state.selection.main.from);
-    const insert = `${line.number === view.state.doc.lines ? "\n" : ""}${line.text}\n`;
+    // 在当前行末尾插入换行与同文本副本，避免非末行出现内容拼接与多余空行。
+    const insert = `\n${line.text}`;
     view.dispatch({
       changes: { from: line.to, to: line.to, insert },
       selection: EditorSelection.cursor(line.to + insert.length),

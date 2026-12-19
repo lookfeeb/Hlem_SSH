@@ -28,10 +28,6 @@ function removeReplay(terminalId: string) {
   replayEntries.delete(terminalId);
 }
 
-export function terminalReplaySnapshot() {
-  return { terminals: replayEntries.size, bytes: totalReplayBytes, maxBytes: MAX_TOTAL_REPLAY_BYTES };
-}
-
 export function registerTerminalSink(terminalId: string, sink: TerminalSink) {
   sinks.set(terminalId, sink);
   replayTerminalEntries(terminalId, sink);

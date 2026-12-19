@@ -77,7 +77,19 @@ export function useTransferHistory() {
 }
 
 function limitTransferHistory(transfers: TransferInfo[]) {
-  return [...transfers]
-    .sort((left, right) => Date.parse(right.updatedAt || right.createdAt) - Date.parse(left.updatedAt || left.createdAt))
-    .slice(0, TRANSFER_HISTORY_LIMIT);
+  const byUpdatedDesc = (left: TransferInfo, right: TransferInfo) =>
+    Date.parse(right.updatedAt || right.createdAt) - Date.parse(left.updatedAt || left.createdAt);
+  const active: TransferInfo[] = [];
+  const finished: TransferInfo[] = [];
+  for (const item of transfers) {
+    if (item.status === "queued" || item.status === "running" || item.status === "paused") {
+      active.push(item);
+    } else {
+      finished.push(item);
+    }
+  }
+  active.sort(byUpdatedDesc);
+  finished.sort(byUpdatedDesc);
+  // 活跃任务全量保留，仅对已完成/失败/取消的历史记录做 100 条上限裁剪。
+  return [...active, ...finished.slice(0, TRANSFER_HISTORY_LIMIT)];
 }

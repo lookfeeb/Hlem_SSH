@@ -212,7 +212,9 @@ export function BackupModal({
   async function saveBackupSettings() {
     const openCycle = currentOpenCycle();
     try {
-      const backupValues = normalizeBackupSettingsForForm(await form.validateFields());
+      const validatedValues = await form.validateFields();
+      const storedValues = form.getFieldsValue(true) as PartialBackupSettings;
+      const backupValues = mergeBackupSettings(normalizedSettings, storedValues, validatedValues);
       const localDirectory = backupValues.localDirectory?.trim() || null;
       const cloud = normalizeCloudBackupKindForSave(backupValues.cloud);
       ensureCloudBackupReady(cloud, isCloudTarget);
@@ -804,6 +806,35 @@ function targetLabel(kind: BackupRecord["targetKind"]) {
   if (kind === "webdav") return "WebDAV";
   if (kind === "s3") return "S3";
   return "云端";
+}
+
+// 合并持久基线、表单完整存储值与当前已校验字段，避免切换本地/云端标签后丢失未挂载分支的配置。
+function mergeBackupSettings(
+  base: BackupSettings,
+  ...patches: Array<PartialBackupSettings | null | undefined>
+): BackupSettings {
+  let merged = normalizeBackupSettingsForForm(base);
+  for (const patch of patches) {
+    if (!patch) continue;
+    const { targetKind: _ignored, cloud, ...rest } = patch as PartialBackupSettings & { targetKind?: BackupTarget };
+    merged = normalizeBackupSettingsForForm({
+      ...merged,
+      ...rest,
+      cloud: {
+        ...merged.cloud,
+        ...cloud,
+        webdav: {
+          ...merged.cloud.webdav,
+          ...(cloud?.webdav ?? {}),
+        },
+        s3: {
+          ...merged.cloud.s3,
+          ...(cloud?.s3 ?? {}),
+        },
+      },
+    });
+  }
+  return merged;
 }
 
 function normalizeBackupSettingsForForm(settings?: PartialBackupSettings | null): BackupSettings {

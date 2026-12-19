@@ -115,6 +115,8 @@ export function TransferCenter({
     [transfers],
   );
 
+  const localPathCheckedRef = useRef<Map<string, { path: string; status: string; updatedAt: string; exists: boolean }>>(new Map());
+
   useEffect(() => {
     let disposed = false;
     if (!open) {
@@ -124,23 +126,64 @@ export function TransferCenter({
     }
     const targets = transfers
       .filter(shouldCheckTransferLocalPath)
-      .map((transfer) => ({ transferId: transfer.transferId, localPath: transfer.localPath }));
+      .map((transfer) => ({
+        transferId: transfer.transferId,
+        localPath: transfer.localPath,
+        status: transfer.status,
+        updatedAt: transfer.updatedAt,
+      }));
     if (targets.length === 0) {
+      localPathCheckedRef.current.clear();
       setLocalPathExistsByTransferId({});
       return () => {
         disposed = true;
       };
     }
+    const targetIds = new Set(targets.map((target) => target.transferId));
+    for (const id of localPathCheckedRef.current.keys()) {
+      if (!targetIds.has(id)) localPathCheckedRef.current.delete(id);
+    }
+    // 仅对新增或状态变更的已完成记录执行本地存在性 IPC 检测，避免每完成一个文件重复查 100 次磁盘。
+    const toCheck = targets.filter((target) => {
+      const cached = localPathCheckedRef.current.get(target.transferId);
+      return !cached || cached.path !== target.localPath || cached.status !== target.status || cached.updatedAt !== target.updatedAt;
+    });
+    if (toCheck.length === 0) {
+      const snapshot: Record<string, boolean> = {};
+      for (const target of targets) {
+        const cached = localPathCheckedRef.current.get(target.transferId);
+        if (cached) snapshot[target.transferId] = cached.exists;
+      }
+      setLocalPathExistsByTransferId(snapshot);
+      return () => {
+        disposed = true;
+      };
+    }
     void Promise.all(
-      targets.map(async (target) => [target.transferId, await appApi.localPathExists(target.localPath)] as const),
+      toCheck.map(async (target) => ({
+        target,
+        exists: await appApi.localPathExists(target.localPath),
+      })),
     )
       .then((results) => {
         if (disposed) return;
-        setLocalPathExistsByTransferId(Object.fromEntries(results));
+        for (const { target, exists } of results) {
+          localPathCheckedRef.current.set(target.transferId, {
+            path: target.localPath,
+            status: target.status,
+            updatedAt: target.updatedAt,
+            exists,
+          });
+        }
+        const snapshot: Record<string, boolean> = {};
+        for (const target of targets) {
+          const cached = localPathCheckedRef.current.get(target.transferId);
+          if (cached) snapshot[target.transferId] = cached.exists;
+        }
+        setLocalPathExistsByTransferId(snapshot);
       })
       .catch((error) => {
         console.warn("[helm] failed to check local transfer paths:", getErrorMessage(error));
-        if (!disposed) setLocalPathExistsByTransferId({});
       });
     return () => {
       disposed = true;
@@ -162,21 +205,32 @@ export function TransferCenter({
     }
   }
 
-  async function handleClear() {
+  function handleClear() {
     if (clearing) return;
     const openCycle = openCycleRef.current;
-    setClearing(true);
-    try {
-      await onClear();
-    } catch (error) {
-      if (mountedRef.current && openRef.current && openCycleRef.current === openCycle) {
-        message.error(`清空任务记录失败：${getErrorMessage(error)}`);
-      }
-    } finally {
-      if (mountedRef.current && openRef.current && openCycleRef.current === openCycle) {
-        setClearing(false);
-      }
-    }
+    // 清空记录会同时清理已完成传输、保存历史与备份记录，增加二次确认防止误触。
+    modal.confirm({
+      title: "清空全部历史记录？",
+      content: "将清空所有已结束的传输记录、文件保存记录与备份记录（不会删除实际本地或远端文件）。",
+      okText: "确认清空",
+      cancelText: "取消",
+      okButtonProps: { danger: true },
+      onOk: async () => {
+        if (!mountedRef.current || !openRef.current || openCycleRef.current !== openCycle) return;
+        setClearing(true);
+        try {
+          await onClear();
+        } catch (error) {
+          if (mountedRef.current && openRef.current && openCycleRef.current === openCycle) {
+            message.error(`清空任务记录失败：${getErrorMessage(error)}`);
+          }
+        } finally {
+          if (mountedRef.current && openRef.current && openCycleRef.current === openCycle) {
+            setClearing(false);
+          }
+        }
+      },
+    });
   }
 
   function restoreBackup(record: BackupRecord) {
@@ -445,9 +499,11 @@ function renderSaveRecord(record: FileSaveRecord, props: RenderAllRecordsProps) 
 }
 
 function renderTransferRecord(transfer: TransferInfo, props: RenderAllRecordsProps) {
-  const percent = transfer.bytesTotal
-    ? Math.min(100, Math.round((transfer.bytesDone / transfer.bytesTotal) * 100))
-    : 0;
+  const percent = transfer.status === "completed"
+    ? 100
+    : transfer.bytesTotal
+      ? Math.min(100, Math.round((transfer.bytesDone / transfer.bytesTotal) * 100))
+      : 0;
   const running = transfer.status === "queued" || transfer.status === "running";
   const paused = transfer.status === "paused";
   const retryable = transfer.status === "failed" || transfer.status === "canceled";

@@ -681,63 +681,88 @@ async fn delete_s3(config: &S3BackupConfig, key: &str) -> AppResult<()> {
 }
 
 async fn list_s3_backups(config: &S3BackupConfig) -> AppResult<Vec<BackupRecord>> {
-    let (mut url, canonical_uri, host) = s3_bucket_url(config)?;
+    const MAX_S3_LIST_PAGES: usize = 50;
+    let (base_url, canonical_uri, host) = s3_bucket_url(config)?;
     let prefix = config.prefix.trim().trim_matches('/');
     let prefix = if prefix.is_empty() {
         String::new()
     } else {
         format!("{}/", prefix)
     };
-    url.query_pairs_mut()
-        .append_pair("list-type", "2")
-        .append_pair("prefix", &prefix);
-    let canonical_query = url.query().unwrap_or_default().to_string();
     let payload_hash = hex::encode(Sha256::digest([]));
-    let headers = s3_signed_headers(
-        config,
-        "GET",
-        &canonical_uri,
-        &canonical_query,
-        &host,
-        &payload_hash,
-    )?;
-
     let client = http_client(CLOUD_LIST_TIMEOUT)?;
-    let response = send_with_retry("S3 列表读取", || {
-        client.get(url.as_str()).headers(headers.clone())
-    })
-    .await?;
-    if !response.status().is_success() {
-        return Err(AppError::Remote(format!(
-            "S3 列表读取失败: HTTP {}",
-            response.status()
-        )));
-    }
-    let text = response.text().await.map_err(remote_error)?;
     let mut records = Vec::new();
-    for block in xml_blocks(&text, "Contents") {
-        let Some(key) = xml_text(block, "Key") else {
-            continue;
-        };
-        let file_name = file_name_from_path(&key);
-        if !is_backup_file(&file_name) {
-            continue;
+    let mut continuation_token: Option<String> = None;
+
+    for _ in 0..MAX_S3_LIST_PAGES {
+        let mut url = base_url.clone();
+        {
+            // 按字典序拼接查询参数以严格符合 AWS SigV4 CanonicalQueryString 要求。
+            let mut pairs = url.query_pairs_mut();
+            if let Some(token) = continuation_token.as_deref() {
+                pairs.append_pair("continuation-token", token);
+            }
+            pairs.append_pair("list-type", "2");
+            pairs.append_pair("prefix", &prefix);
         }
-        let size = xml_text(block, "Size")
-            .and_then(|value| value.trim().parse::<u64>().ok())
-            .unwrap_or(0);
-        let created_at = xml_text(block, "LastModified")
-            .and_then(|value| DateTime::parse_from_rfc3339(value.trim()).ok())
-            .map(|value| value.with_timezone(&Utc).to_rfc3339())
-            .unwrap_or_else(now_rfc3339);
-        let target_path = format!("s3://{}/{}", config.bucket.trim(), key);
-        records.push(BackupRecord::listed(
-            file_name,
-            "s3",
-            target_path,
-            size,
-            created_at,
-        ));
+        let canonical_query = url.query().unwrap_or_default().to_string();
+        let headers = s3_signed_headers(
+            config,
+            "GET",
+            &canonical_uri,
+            &canonical_query,
+            &host,
+            &payload_hash,
+        )?;
+
+        let response = send_with_retry("S3 列表读取", || {
+            client.get(url.as_str()).headers(headers.clone())
+        })
+        .await?;
+        if !response.status().is_success() {
+            return Err(AppError::Remote(format!(
+                "S3 列表读取失败: HTTP {}",
+                response.status()
+            )));
+        }
+        let text = response.text().await.map_err(remote_error)?;
+        for block in xml_blocks(&text, "Contents") {
+            let Some(key) = xml_text(block, "Key") else {
+                continue;
+            };
+            let file_name = file_name_from_path(&key);
+            if !is_backup_file(&file_name) {
+                continue;
+            }
+            let size = xml_text(block, "Size")
+                .and_then(|value| value.trim().parse::<u64>().ok())
+                .unwrap_or(0);
+            let created_at = xml_text(block, "LastModified")
+                .and_then(|value| DateTime::parse_from_rfc3339(value.trim()).ok())
+                .map(|value| value.with_timezone(&Utc).to_rfc3339())
+                .unwrap_or_else(now_rfc3339);
+            let target_path = format!("s3://{}/{}", config.bucket.trim(), key);
+            records.push(BackupRecord::listed(
+                file_name,
+                "s3",
+                target_path,
+                size,
+                created_at,
+            ));
+        }
+
+        let is_truncated = xml_text(&text, "IsTruncated")
+            .map(|value| value.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        if !is_truncated {
+            break;
+        }
+        let Some(next_token) = xml_text(&text, "NextContinuationToken")
+            .filter(|value| !value.is_empty())
+        else {
+            break;
+        };
+        continuation_token = Some(next_token);
     }
     Ok(records)
 }
@@ -1068,9 +1093,17 @@ fn xml_blocks<'a>(input: &'a str, local_name: &str) -> Vec<&'a str> {
 }
 
 fn xml_text(input: &str, local_name: &str) -> Option<String> {
-    let (_, _, open_end) = find_open_tag(input, local_name, 0)?;
+    let (start, raw_name, open_end) = find_open_tag(input, local_name, 0)?;
+    // 自闭合标签（如 WebDAV <getcontentlength/>）视为无内容，避免向后错吞其他节点文本。
+    if input[start + 1..open_end].trim_end().ends_with('/') {
+        return Some(String::new());
+    }
     let body_start = open_end + 1;
-    let close = input[body_start..].find("</")? + body_start;
+    let close_tag = format!("</{}>", raw_name);
+    let close = input[body_start..]
+        .find(&close_tag)
+        .or_else(|| input[body_start..].find("</"))?
+        + body_start;
     Some(xml_unescape(input[body_start..close].trim()))
 }
 
@@ -1098,12 +1131,13 @@ fn find_open_tag(input: &str, local_name: &str, from: usize) -> Option<(usize, S
 }
 
 fn xml_unescape(value: &str) -> String {
+    // 必须最后还原 &amp;，避免将 &amp;quot; 等实体二次反转义。
     value
         .replace("&lt;", "<")
         .replace("&gt;", ">")
-        .replace("&amp;", "&")
         .replace("&quot;", "\"")
         .replace("&apos;", "'")
+        .replace("&amp;", "&")
 }
 
 #[cfg(test)]

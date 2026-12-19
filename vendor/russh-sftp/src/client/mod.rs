@@ -54,12 +54,16 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             max_packet_len: 262144,
-            max_concurrent_writes: 8,
+            // 提升单流/续传写管线深度至 32，高延迟链路下显著提升上传吞吐。
+            max_concurrent_writes: 32,
             max_concurrent_reads: 128,
             request_timeout_secs: 10,
         }
     }
 }
+
+/// 单个 SFTP 响应包的最大合法长度（4 MiB），防止异常/恶意长度字段触发 OOM。
+const MAX_INCOMING_PACKET_LEN: u32 = 4 * 1024 * 1024;
 
 async fn execute_handler<H>(bytes: &mut Bytes, handler: &mut H) -> Result<(), error::Error>
 where
@@ -84,7 +88,7 @@ where
     S: AsyncRead + Unpin,
     H: Handler + Send,
 {
-    let mut bytes = read_packet(stream, u32::MAX).await?;
+    let mut bytes = read_packet(stream, MAX_INCOMING_PACKET_LEN).await?;
     Ok(execute_handler(&mut bytes, handler).await?)
 }
 
@@ -106,8 +110,11 @@ where
                 select! {
                     result = process_handler(&mut rd, &mut handler) => {
                         match result {
-                            Err(Error::UnexpectedEof) => break,
-                            Err(err) => warn!("{}", err),
+                            Err(Error::UnexpectedEof) | Err(Error::IO(_)) => break,
+                            Err(err) => {
+                                warn!("{}", err);
+                                break;
+                            }
                             Ok(_) => (),
                         }
                     },
@@ -116,6 +123,8 @@ where
             }
 
             rc.cancel();
+            // 显式通知处理器清空在途请求表，确保断流后所有读写等待方立即返回错误。
+            handler.close();
             debug!("read half of sftp stream ended");
         });
     }
@@ -129,7 +138,10 @@ where
                         break;
                     }
 
-                    let _ = wr.write_all(&data[..]).await;
+                    if let Err(err) = wr.write_all(&data[..]).await {
+                        warn!("sftp write error: {}", err);
+                        break;
+                    }
                 },
                 _ = wc.cancelled() => break,
             }

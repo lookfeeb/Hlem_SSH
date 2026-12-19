@@ -1,6 +1,73 @@
 use super::*;
 use sha2::{Digest, Sha256};
+use tokio::io::BufWriter;
 use tokio::sync::OwnedSemaphorePermit;
+
+const LOCAL_DOWNLOAD_BUF_CAPACITY: usize = 1024 * 1024;
+
+/// 暂停期间释放并发信号量许可，恢复时重新排队获取，避免暂停大文件饿死整个传输队列。
+struct PauseGate {
+    slots: Arc<Semaphore>,
+    parts: u32,
+    paused: Arc<AtomicBool>,
+    cancel: Arc<AtomicBool>,
+    control: Arc<Notify>,
+    permit: tokio::sync::Mutex<Option<OwnedSemaphorePermit>>,
+}
+
+impl PauseGate {
+    fn new(
+        slots: Arc<Semaphore>,
+        parts: u32,
+        paused: Arc<AtomicBool>,
+        cancel: Arc<AtomicBool>,
+        control: Arc<Notify>,
+        permit: OwnedSemaphorePermit,
+    ) -> Self {
+        Self {
+            slots,
+            parts,
+            paused,
+            cancel,
+            control,
+            permit: tokio::sync::Mutex::new(Some(permit)),
+        }
+    }
+
+    async fn wait_if_paused(&self) -> AppResult<bool> {
+        if !self.paused.load(Ordering::Relaxed) {
+            return Ok(false);
+        }
+        // 进入暂停时立即归还并发槽位许可，让其他传输任务可继续调度。
+        {
+            let mut guard = self.permit.lock().await;
+            let _ = guard.take();
+        }
+        while self.paused.load(Ordering::Relaxed) {
+            let notified = self.control.notified();
+            ensure_transfer_not_canceled(&self.cancel)?;
+            if !self.paused.load(Ordering::Relaxed) {
+                break;
+            }
+            notified.await;
+        }
+        ensure_transfer_not_canceled(&self.cancel)?;
+        // 恢复时重新申请并发槽位（并行多 worker 仅由首个进入者申请一次）。
+        let mut guard = self.permit.lock().await;
+        if guard.is_none() {
+            let permit = super::runtime_transfer::acquire_transfer_capacity(
+                self.slots.clone(),
+                self.parts,
+                &self.cancel,
+                &self.paused,
+                &self.control,
+            )
+            .await?;
+            *guard = Some(permit);
+        }
+        Ok(true)
+    }
+}
 
 pub(super) async fn cleanup_transfer_staging(
     direction: &TransferDirection,
@@ -150,6 +217,11 @@ async fn remote_staging_metadata(
 ) -> AppResult<Option<FileAttributes>> {
     match sftp.symlink_metadata(path.to_string()).await {
         Ok(metadata) => Ok(Some(metadata)),
+        Err(russh_sftp::client::error::Error::Status(status))
+            if status.status_code == russh_sftp::protocol::StatusCode::NoSuchFile =>
+        {
+            Ok(None)
+        }
         Err(metadata_error) => match sftp.try_exists(path.to_string()).await {
             Ok(false) => Ok(None),
             Ok(true) => Err(remote_error(metadata_error)),
@@ -261,6 +333,7 @@ struct ParallelTransferOptions<'a> {
     parts: u64,
     cancel: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    pause_gate: Arc<PauseGate>,
 }
 
 pub(super) async fn ensure_transfer_overwrite(
@@ -300,10 +373,20 @@ pub(super) async fn run_transfer(
     expected_source: TransferSourceState,
     staging_path: String,
     worker_parts: u64,
-    _permit: OwnedSemaphorePermit,
+    transfer_slots: Arc<Semaphore>,
+    permit: OwnedSemaphorePermit,
     cancel: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
+    control_notify: Arc<Notify>,
 ) -> AppResult<()> {
+    let pause_gate = Arc::new(PauseGate::new(
+        transfer_slots,
+        worker_parts as u32,
+        paused.clone(),
+        cancel.clone(),
+        control_notify,
+        permit,
+    ));
     let sftp_record = runtime.sftp_record(&request.sftp_id).await?;
     if sftp_record.closed.load(Ordering::Acquire) {
         return Err(AppError::missing_sftp(&request.sftp_id));
@@ -346,6 +429,7 @@ pub(super) async fn run_transfer(
                     parts: worker_parts,
                     cancel: cancel.clone(),
                     paused: paused.clone(),
+                    pause_gate: pause_gate.clone(),
                 })
                 .await?;
             } else {
@@ -390,12 +474,13 @@ pub(super) async fn run_transfer(
                     stop_progress.clone(),
                 );
 
-                let result = copy_async(
+                let result = copy_async_with_pause_gate(
                     &mut local,
                     &mut remote,
                     buffer_size,
                     &cancel,
                     &paused,
+                    Some(&pause_gate),
                     &bytes_done,
                 )
                 .await;
@@ -466,6 +551,7 @@ pub(super) async fn run_transfer(
                     parts: worker_parts,
                     cancel: cancel.clone(),
                     paused: paused.clone(),
+                    pause_gate: pause_gate.clone(),
                 })
                 .await?;
             } else {
@@ -511,12 +597,14 @@ pub(super) async fn run_transfer(
                     stop_progress.clone(),
                 );
 
-                let result = copy_async(
+                let mut local_writer = BufWriter::with_capacity(LOCAL_DOWNLOAD_BUF_CAPACITY, local);
+                let result = copy_async_with_pause_gate(
                     &mut remote,
-                    &mut local,
+                    &mut local_writer,
                     buffer_size,
                     &cancel,
                     &paused,
+                    Some(&pause_gate),
                     &bytes_done,
                 )
                 .await;
@@ -584,6 +672,7 @@ pub(super) async fn emit_transfer_progress(
 
 /// 共享底层字节搬运循环。SFTP 上传、UI 下载和 API 上传复用这套缓冲、
 /// pause/cancel 与计数字节逻辑；进度上报由调用方负责。
+#[cfg(test)]
 pub(super) async fn copy_async<R, W>(
     src: &mut R,
     dst: &mut W,
@@ -596,20 +685,54 @@ where
     R: tokio::io::AsyncRead + Unpin + ?Sized,
     W: tokio::io::AsyncWrite + Unpin + ?Sized,
 {
+    copy_async_with_pause_gate(src, dst, buffer_size, cancel, paused, None, bytes_done).await
+}
+
+async fn copy_async_with_pause_gate<R, W>(
+    src: &mut R,
+    dst: &mut W,
+    buffer_size: usize,
+    cancel: &AtomicBool,
+    paused: &AtomicBool,
+    pause_gate: Option<&PauseGate>,
+    bytes_done: &AtomicU64,
+) -> AppResult<()>
+where
+    R: tokio::io::AsyncRead + Unpin + ?Sized,
+    W: tokio::io::AsyncWrite + Unpin + ?Sized,
+{
     let mut buffer = vec![0u8; buffer_size];
+    let io_timeout = Duration::from_secs(SFTP_REQUEST_TIMEOUT_SECS);
     loop {
         ensure_transfer_not_canceled(cancel)?;
-        wait_while_paused(paused, cancel).await?;
-        let read = src.read(&mut buffer).await.map_err(remote_error)?;
+        if let Some(gate) = pause_gate {
+            gate.wait_if_paused().await?;
+        } else {
+            wait_while_paused(paused, cancel).await?;
+        }
+        let read = timeout(io_timeout, src.read(&mut buffer))
+            .await
+            .map_err(|_| AppError::Remote("传输读取超时（连接可能已中断）".to_string()))?
+            .map_err(remote_error)?;
         if read == 0 {
             break;
         }
         ensure_transfer_not_canceled(cancel)?;
-        wait_while_paused(paused, cancel).await?;
-        dst.write_all(&buffer[..read]).await.map_err(remote_error)?;
+        if let Some(gate) = pause_gate {
+            gate.wait_if_paused().await?;
+        } else {
+            wait_while_paused(paused, cancel).await?;
+        }
+        timeout(io_timeout, dst.write_all(&buffer[..read]))
+            .await
+            .map_err(|_| AppError::Remote("传输写入超时（连接可能已中断）".to_string()))?
+            .map_err(remote_error)?;
         bytes_done.fetch_add(read as u64, Ordering::Relaxed);
     }
-    dst.flush().await.map_err(remote_error)?;
+    timeout(io_timeout, dst.flush())
+        .await
+        .map_err(|_| AppError::Remote("传输刷盘超时（连接可能已中断）".to_string()))?
+        .map_err(remote_error)?;
     Ok(())
 }
 
@@ -701,6 +824,14 @@ fn spawn_progress_ticker(
             }
             let now = Instant::now();
             let cur = bytes_done.load(Ordering::Relaxed);
+            // 暂停期间重置采样基线，避免恢复后首批数据被整个暂停时长摊薄导致瞬时速率失真。
+            if paused.load(Ordering::Relaxed) {
+                smoothed_speed = 0.0;
+                emitted_moving_speed = false;
+                last_time = now;
+                last_bytes = cur;
+                continue;
+            }
             let elapsed = now.duration_since(last_time).as_secs_f64();
             let delta = cur.saturating_sub(last_bytes);
             let silent_for = now.duration_since(last_time);
@@ -767,6 +898,7 @@ where
             buffer_size,
             cancel,
             paused,
+            pause_gate: None,
             bytes_done,
             part_bytes_done: None,
             flush_destination: true,
@@ -782,6 +914,7 @@ async fn copy_n_async_tracked<R, W>(
     buffer_size: usize,
     cancel: &AtomicBool,
     paused: &AtomicBool,
+    pause_gate: Option<&PauseGate>,
     bytes_done: &AtomicU64,
     part_bytes_done: &AtomicU64,
 ) -> AppResult<()>
@@ -797,6 +930,7 @@ where
             buffer_size,
             cancel,
             paused,
+            pause_gate,
             bytes_done,
             part_bytes_done: Some(part_bytes_done),
             flush_destination: true,
@@ -827,6 +961,7 @@ where
             buffer_size,
             cancel,
             paused,
+            pause_gate: None,
             bytes_done,
             part_bytes_done: None,
             flush_destination: false,
@@ -842,6 +977,7 @@ async fn copy_n_async_without_flush_tracked<R, W>(
     buffer_size: usize,
     cancel: &AtomicBool,
     paused: &AtomicBool,
+    pause_gate: Option<&PauseGate>,
     bytes_done: &AtomicU64,
     part_bytes_done: &AtomicU64,
 ) -> AppResult<()>
@@ -857,6 +993,7 @@ where
             buffer_size,
             cancel,
             paused,
+            pause_gate,
             bytes_done,
             part_bytes_done: Some(part_bytes_done),
             flush_destination: false,
@@ -869,6 +1006,7 @@ struct CopyAsyncOptions<'a> {
     buffer_size: usize,
     cancel: &'a AtomicBool,
     paused: &'a AtomicBool,
+    pause_gate: Option<&'a PauseGate>,
     bytes_done: &'a AtomicU64,
     part_bytes_done: Option<&'a AtomicU64>,
     flush_destination: bool,
@@ -892,24 +1030,30 @@ where
         buffer_size,
         cancel,
         paused,
+        pause_gate,
         bytes_done,
         part_bytes_done,
         flush_destination,
     } = options;
     let mut buffer = vec![0u8; buffer_size];
     let mut remaining = limit;
+    let io_timeout = Duration::from_secs(SFTP_REQUEST_TIMEOUT_SECS);
     while remaining > 0 {
         // wait_while_paused 仅在 paused 时才检查 cancel；这里加一次直查
         // 让外部 task 因兄弟任务失败而被 cancel 的场景能快速退出。
         if cancel.load(Ordering::Relaxed) {
             return Err(AppError::Remote("传输已取消".to_string()));
         }
-        wait_while_paused(paused, cancel).await?;
+        if let Some(gate) = pause_gate {
+            gate.wait_if_paused().await?;
+        } else {
+            wait_while_paused(paused, cancel).await?;
+        }
 
         let to_read = read_chunk_len(remaining, buffer.len());
-        let read = src
-            .read(&mut buffer[..to_read])
+        let read = timeout(io_timeout, src.read(&mut buffer[..to_read]))
             .await
+            .map_err(|_| AppError::Remote("传输读取超时（连接可能已中断）".to_string()))?
             .map_err(remote_error)?;
         if read == 0 {
             return Err(AppError::Remote(format!(
@@ -917,8 +1061,15 @@ where
                 remaining
             )));
         }
-        wait_while_paused(paused, cancel).await?;
-        dst.write_all(&buffer[..read]).await.map_err(remote_error)?;
+        if let Some(gate) = pause_gate {
+            gate.wait_if_paused().await?;
+        } else {
+            wait_while_paused(paused, cancel).await?;
+        }
+        timeout(io_timeout, dst.write_all(&buffer[..read]))
+            .await
+            .map_err(|_| AppError::Remote("传输写入超时（连接可能已中断）".to_string()))?
+            .map_err(remote_error)?;
         bytes_done.fetch_add(read as u64, Ordering::Relaxed);
         if let Some(part_bytes_done) = part_bytes_done {
             part_bytes_done.fetch_add(read as u64, Ordering::Relaxed);
@@ -926,7 +1077,10 @@ where
         remaining -= read as u64;
     }
     if flush_destination {
-        dst.flush().await.map_err(remote_error)?;
+        timeout(io_timeout, dst.flush())
+            .await
+            .map_err(|_| AppError::Remote("传输刷盘超时（连接可能已中断）".to_string()))?
+            .map_err(remote_error)?;
     }
     Ok(())
 }
@@ -947,6 +1101,7 @@ async fn run_parallel_upload(options: ParallelTransferOptions<'_>) -> AppResult<
         parts,
         cancel,
         paused,
+        pause_gate,
     } = options;
     sftp_record.wait_for_transfer_pool().await;
     {
@@ -994,6 +1149,7 @@ async fn run_parallel_upload(options: ParallelTransferOptions<'_>) -> AppResult<
         let task_remote_path = request.remote_path.clone();
         let task_cancel = cancel.clone();
         let task_paused = paused.clone();
+        let task_pause_gate = pause_gate.clone();
         let task_bytes_done = bytes_done.clone();
         let task_part_bytes_done = part_progress[i as usize].clone();
 
@@ -1018,18 +1174,32 @@ async fn run_parallel_upload(options: ParallelTransferOptions<'_>) -> AppResult<
                         .map_err(remote_error)?;
                 }
 
-                copy_n_async_without_flush_tracked(
+                let copy_result = copy_n_async_without_flush_tracked(
                     &mut local_file,
                     &mut remote_file,
                     len,
                     buffer_size,
                     &task_cancel,
                     &task_paused,
+                    Some(&task_pause_gate),
                     &task_bytes_done,
                     &task_part_bytes_done,
                 )
-                .await?;
-                remote_file.shutdown().await.map_err(remote_error)
+                .await;
+                // 无论分片是否中途取消，先执行 shutdown 排空已发出的 WRITE ACK；
+                // 若排空失败则归零该分片可续传计数，彻底避免未落盘尾部被 set_metadata 补零损坏。
+                let shutdown_result = timeout(
+                    Duration::from_secs(SFTP_REQUEST_TIMEOUT_SECS),
+                    remote_file.shutdown(),
+                )
+                .await
+                .map_err(|_| AppError::Remote("关闭远端文件句柄超时".to_string()))
+                .and_then(|res| res.map_err(remote_error));
+                if shutdown_result.is_err() {
+                    task_part_bytes_done.store(0, Ordering::Relaxed);
+                }
+                copy_result?;
+                shutdown_result
             }
             .await;
 
@@ -1116,6 +1286,7 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
         parts,
         cancel,
         paused,
+        pause_gate,
     } = options;
     sftp_record.wait_for_transfer_pool().await;
     // 1) 预分配本地文件：File::create 截断 + set_len 拓展到目标长度。
@@ -1166,6 +1337,7 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
         let task_local_path = request.local_path.clone();
         let task_cancel = cancel.clone();
         let task_paused = paused.clone();
+        let task_pause_gate = pause_gate.clone();
         let task_bytes_done = bytes_done.clone();
         let task_part_bytes_done = part_progress[i as usize].clone();
 
@@ -1194,18 +1366,26 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
                         .await
                         .map_err(remote_error)?;
                 }
+                // 使用 1 MiB 内存写缓冲聚合细碎 SFTP Data 包，大幅减少 Windows WriteFile/spawn_blocking 次数。
+                let mut local_writer =
+                    BufWriter::with_capacity(LOCAL_DOWNLOAD_BUF_CAPACITY, local_file);
 
-                copy_n_async_tracked(
+                let copy_result = copy_n_async_tracked(
                     &mut remote_file,
-                    &mut local_file,
+                    &mut local_writer,
                     len,
                     buffer_size,
                     &task_cancel,
                     &task_paused,
+                    Some(&task_pause_gate),
                     &task_bytes_done,
                     &task_part_bytes_done,
                 )
-                .await?;
+                .await;
+                if copy_result.is_err() {
+                    let _ = local_writer.flush().await;
+                }
+                copy_result?;
                 remote_file.shutdown().await.map_err(remote_error)
             }
             .await;

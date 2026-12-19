@@ -82,13 +82,12 @@ pub(crate) async fn connect(
     let deadline = tokio::time::Instant::now() + BROKER_CALLBACK_TIMEOUT;
 
     loop {
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if remaining.is_zero() {
+        if tokio::time::Instant::now() >= deadline {
             return Err(AppError::Remote(format!(
                 "{label} broker 启动超时（pid={broker_pid}）"
             )));
         }
-        let (mut stream, peer) = tokio::time::timeout(remaining, listener.accept())
+        let (mut stream, peer) = tokio::time::timeout_at(deadline, listener.accept())
             .await
             .map_err(|_| AppError::Remote(format!("{label} broker 回连超时（pid={broker_pid}）")))?
             .map_err(|error| AppError::Remote(format!("{label} broker 回连失败：{error}")))?;
@@ -97,7 +96,7 @@ pub(crate) async fn connect(
         }
 
         let mut presented = [0u8; BROKER_MAGIC.len() + BROKER_TOKEN_BYTES];
-        let authenticated = tokio::time::timeout(remaining, stream.read_exact(&mut presented))
+        let authenticated = tokio::time::timeout_at(deadline, stream.read_exact(&mut presented))
             .await
             .ok()
             .and_then(Result::ok)
@@ -109,7 +108,7 @@ pub(crate) async fn connect(
         }
 
         let mut status = [0u8; 1];
-        tokio::time::timeout(remaining, stream.read_exact(&mut status))
+        tokio::time::timeout_at(deadline, stream.read_exact(&mut status))
             .await
             .map_err(|_| AppError::Remote(format!("{label} broker 建连结果超时")))?
             .map_err(|error| {
@@ -117,7 +116,7 @@ pub(crate) async fn connect(
             })?;
         if status[0] == 0 {
             let mut protocol_info = vec![0u8; windows_protocol_info_size()];
-            tokio::time::timeout(remaining, stream.read_exact(&mut protocol_info))
+            tokio::time::timeout_at(deadline, stream.read_exact(&mut protocol_info))
                 .await
                 .map_err(|_| AppError::Remote(format!("{label} broker 套接字接收超时")))?
                 .map_err(|error| {
@@ -132,9 +131,9 @@ pub(crate) async fn connect(
                     )));
                 }
             };
-            stream
-                .write_all(&[BROKER_SOCKET_ACK])
+            tokio::time::timeout_at(deadline, stream.write_all(&[BROKER_SOCKET_ACK]))
                 .await
+                .map_err(|_| AppError::Remote(format!("{label} broker 接管确认超时")))?
                 .map_err(|error| {
                     AppError::Remote(format!("{label} broker 接管确认失败：{error}"))
                 })?;
@@ -148,14 +147,14 @@ pub(crate) async fn connect(
         }
 
         let mut length = [0u8; 2];
-        stream
-            .read_exact(&mut length)
+        tokio::time::timeout_at(deadline, stream.read_exact(&mut length))
             .await
+            .map_err(|_| AppError::Remote(format!("{label} broker 错误长度读取超时")))?
             .map_err(|error| AppError::Remote(format!("{label} broker 错误读取失败：{error}")))?;
         let mut message = vec![0u8; u16::from_be_bytes(length) as usize];
-        stream
-            .read_exact(&mut message)
+        tokio::time::timeout_at(deadline, stream.read_exact(&mut message))
             .await
+            .map_err(|_| AppError::Remote(format!("{label} broker 错误内容读取超时")))?
             .map_err(|error| AppError::Remote(format!("{label} broker 错误读取失败：{error}")))?;
         return Err(AppError::Remote(format!(
             "{label}失败：{}",

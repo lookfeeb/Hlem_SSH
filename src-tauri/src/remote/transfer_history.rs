@@ -160,13 +160,32 @@ impl RemoteRuntime {
         &self,
     ) -> (TransferHistorySnapshot, PersistedTransferHistorySnapshot) {
         let transfers = self.transfers.read().await;
-        let mut records = transfers.values().collect::<Vec<_>>();
-        records.sort_by(|left, right| {
-            transfer_timestamp(&right.info)
-                .cmp(transfer_timestamp(&left.info))
-                .then_with(|| right.info.transfer_id.cmp(&left.info.transfer_id))
-        });
-        records.truncate(MAX_TRANSFER_HISTORY);
+        let mut active = Vec::new();
+        let mut finished = Vec::new();
+        for record in transfers.values() {
+            if matches!(
+                record.info.status,
+                TaskStatus::Queued | TaskStatus::Running | TaskStatus::Paused
+            ) {
+                active.push(record);
+            } else {
+                finished.push(record);
+            }
+        }
+        let sort_records = |list: &mut Vec<&TransferRecord>| {
+            list.sort_by(|left, right| {
+                transfer_timestamp(&right.info)
+                    .cmp(transfer_timestamp(&left.info))
+                    .then_with(|| right.info.transfer_id.cmp(&left.info.transfer_id))
+            });
+        };
+        sort_records(&mut active);
+        sort_records(&mut finished);
+        // 活跃任务（排队/传输中/已暂停）始终全量保留，仅对已结束历史做上限裁剪。
+        finished.truncate(MAX_TRANSFER_HISTORY);
+        let mut records = Vec::with_capacity(active.len() + finished.len());
+        records.extend(active);
+        records.extend(finished);
         let saved_at = now();
         let infos = records
             .iter()

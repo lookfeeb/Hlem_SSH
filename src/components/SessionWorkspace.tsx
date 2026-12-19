@@ -17,7 +17,7 @@ export interface SessionWorkspaceActions {
   searchRemoteFile: (sessionId: string, query: string, signal?: AbortSignal) => Promise<string | null>;
   listRemoteDirectory: (sessionId: string, path: string, force?: boolean) => Promise<RemoteFileEntry[]>;
   runFileOperation: (sessionId: string, operation: FileOperation) => Promise<string[]>;
-  uploadLocalFiles: (sessionId: string, localPaths: string[], targetDirectory: string) => Promise<void>;
+  uploadLocalFiles: (sessionId: string, localPaths: string[], targetDirectory: string) => Promise<boolean>;
   downloadRemoteFiles: (sessionId: string, files: RemoteDownloadSelection[]) => Promise<void>;
   readRemoteText: (path: string, sessionId?: string) => Promise<string>;
   writeRemoteText: (path: string, content: string, sessionId?: string) => Promise<void>;

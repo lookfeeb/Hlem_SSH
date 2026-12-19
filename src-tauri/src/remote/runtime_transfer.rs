@@ -69,7 +69,7 @@ impl RemoteRuntime {
             return Ok(record.info.clone());
         }
         record.paused.store(true, Ordering::Relaxed);
-        record.control_notify.notify_one();
+        record.control_notify.notify_waiters();
         record.info.status = TaskStatus::Paused;
         record.info.speed_kbps = 0.0;
         record.info.updated_at = now();
@@ -94,7 +94,7 @@ impl RemoteRuntime {
             return Ok(record.info.clone());
         }
         record.paused.store(false, Ordering::Relaxed);
-        record.control_notify.notify_one();
+        record.control_notify.notify_waiters();
         record.info.status = if record.started {
             TaskStatus::Running
         } else {
@@ -177,7 +177,7 @@ impl RemoteRuntime {
                 return Ok(record.info.clone());
             }
             record.cancel.store(true, Ordering::Relaxed);
-            record.control_notify.notify_one();
+            record.control_notify.notify_waiters();
             record.info.status = TaskStatus::Canceled;
             record.info.speed_kbps = 0.0;
             record.info.error = Some(reason.to_string());
@@ -266,7 +266,7 @@ impl RemoteRuntime {
             }
             let result = async {
                 let permit = acquire_transfer_capacity(
-                    transfer_slots,
+                    transfer_slots.clone(),
                     worker_parts as u32,
                     &task_cancel,
                     &task_paused,
@@ -281,9 +281,11 @@ impl RemoteRuntime {
                     task_source,
                     task_staging_path,
                     worker_parts,
+                    transfer_slots,
                     permit,
                     task_cancel,
                     task_paused,
+                    task_control_notify,
                 )
                 .await
             }
@@ -490,12 +492,14 @@ impl RemoteRuntime {
         if record.staging_path.is_empty() {
             return;
         }
-        // Keep the read lock through deletion so a retry using the same stable
-        // staging path cannot be inserted between the sharing check and cleanup.
-        let transfers = self.transfers.read().await;
-        let staging_in_use = transfers.iter().any(|(id, existing)| {
-            id != &record.info.transfer_id && existing.staging_path == record.staging_path
-        });
+        // 在读锁内判断是否仍被重试任务共享，随后释放锁再执行网络或磁盘清理，
+        // 避免慢速远端 SFTP 删除长期阻塞全应用传输状态读写。
+        let staging_in_use = {
+            let transfers = self.transfers.read().await;
+            transfers.iter().any(|(id, existing)| {
+                id != &record.info.transfer_id && existing.staging_path == record.staging_path
+            })
+        };
         if staging_in_use {
             return;
         }
@@ -508,7 +512,7 @@ impl RemoteRuntime {
     }
 }
 
-async fn acquire_transfer_capacity(
+pub(super) async fn acquire_transfer_capacity(
     slots: Arc<Semaphore>,
     parts: u32,
     cancel: &AtomicBool,

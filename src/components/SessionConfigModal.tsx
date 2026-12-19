@@ -40,7 +40,7 @@ interface SessionConfigModalProps {
   mode: "create" | "edit";
   initialValue: SessionInput;
   groups: SessionGroup[];
-  existingSessions: { id: string; name: string; host: string }[];
+  existingSessions: { id: string; name: string; host: string; port?: number; username?: string }[];
   editingSessionId?: string;
   onCancel: () => void;
   onCancelButton?: () => void;
@@ -245,7 +245,12 @@ export function SessionConfigModal({
       centered
       transitionName=""
       maskTransitionName=""
-      onCancel={onCancel}
+      closable={!submitting}
+      keyboard={!submitting}
+      mask={{ closable: !submitting }}
+      onCancel={() => {
+        if (!submitting) onCancel();
+      }}
       footer={
         <div className="sessionConfigFooter">
           <div
@@ -442,7 +447,7 @@ function BaseFields({
   onDeleteGroup: (groupId: string) => Promise<string | null>;
   authMethod: "password" | "privateKey";
   proxyMode: "global" | "custom";
-  existingSessions: { id: string; name: string; host: string }[];
+  existingSessions: { id: string; name: string; host: string; port?: number; username?: string }[];
   editingSessionId?: string;
 }) {
   const passwordRequired = mode === "create" || initialAuthMethod !== "password";
@@ -486,19 +491,26 @@ function BaseFields({
           <Form.Item
             label={<span>主机地址 <b className="sessionRequiredMark">*</b></span>}
             name="host"
+            dependencies={["port", "username"]}
             rules={[
               { required: true, message: "请输入主机地址" },
-              {
+              ({ getFieldValue }) => ({
                 validator: (_, value) => {
                   if (!value || !value.trim()) return Promise.resolve();
+                  const currentPort = Number(getFieldValue("port") ?? 22);
+                  const currentUser = String(getFieldValue("username") ?? "").trim();
                   const duplicate = existingSessions.find(
-                    (s) => s.host === value.trim() && s.id !== editingSessionId,
+                    (s) =>
+                      s.host === value.trim() &&
+                      (s.port === undefined || s.port === currentPort) &&
+                      (s.username === undefined || !currentUser || s.username === currentUser) &&
+                      s.id !== editingSessionId,
                   );
                   return duplicate
-                    ? Promise.reject(`该主机已存在（${duplicate.name}）`)
+                    ? Promise.reject(`该主机连接已存在（${duplicate.name}）`)
                     : Promise.resolve();
                 },
-              },
+              }),
             ]}
           >
             <Input placeholder="192.168.1.10" autoComplete="off" prefix={<GlobalOutlined style={{ color: "var(--text-muted)" }} />} />
@@ -1208,23 +1220,23 @@ function toSessionInput(values: SessionFormValues, previous: SessionInput, mode:
     auth,
     ssh: {
       ...previous.ssh,
-      connectTimeoutMs: 10000,
-      keepaliveIntervalSec: 15,
+      connectTimeoutMs: previous.ssh.connectTimeoutMs || 10000,
+      keepaliveIntervalSec: previous.ssh.keepaliveIntervalSec || 15,
       proxy: proxyFromValues(values),
     },
-    defaultPath: "",
+    defaultPath: previous.defaultPath ?? "",
     tags: previous.tags,
     note: previous.note ?? null,
     terminal: {
       ...previous.terminal,
-      encoding: "utf-8",
-      theme: "default",
-      keepaliveIntervalSec: 15,
+      encoding: previous.terminal.encoding || "utf-8",
+      theme: previous.terminal.theme || "default",
+      keepaliveIntervalSec: previous.terminal.keepaliveIntervalSec || 15,
     },
     sftp: {
       ...previous.sftp,
-      defaultPath: "",
-      showHidden: false,
+      defaultPath: previous.sftp.defaultPath ?? "",
+      showHidden: previous.sftp.showHidden ?? false,
     },
   };
 }

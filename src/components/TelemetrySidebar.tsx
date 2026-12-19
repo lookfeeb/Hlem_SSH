@@ -301,6 +301,7 @@ const TelemetrySidebarView = forwardRef<TelemetrySidebarHandle, TelemetrySidebar
               ref={networkChartRef}
               uploadKbps={isConnected ? telemetry.network.uploadKbps : 0}
               downloadKbps={isConnected ? telemetry.network.downloadKbps : 0}
+              sampleKey={isConnected ? telemetry : null}
             />
           </div>
       </section>
@@ -528,7 +529,8 @@ interface NetworkChartHandle {
 const NetworkChart = forwardRef<NetworkChartHandle, {
   uploadKbps: number;
   downloadKbps: number;
-}>(function NetworkChart({ uploadKbps, downloadKbps }, ref) {
+  sampleKey?: object | null;
+}>(function NetworkChart({ uploadKbps, downloadKbps, sampleKey }, ref) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const uploadHistory = useRef<number[]>(Array(60).fill(0));
   const downloadHistory = useRef<number[]>(Array(60).fill(0));
@@ -541,14 +543,20 @@ const NetworkChart = forwardRef<NetworkChartHandle, {
     },
   }), []);
 
+  // 依赖每次遥测对象引用 sampleKey，即使连续多次采样均为 0 KB/s 也持续推进曲线，断线时自动清零历史。
   useEffect(() => {
-    uploadHistory.current.push(uploadKbps);
-    uploadHistory.current.shift();
-    downloadHistory.current.push(downloadKbps);
-    downloadHistory.current.shift();
+    if (!sampleKey) {
+      uploadHistory.current.fill(0);
+      downloadHistory.current.fill(0);
+    } else {
+      uploadHistory.current.push(uploadKbps);
+      uploadHistory.current.shift();
+      downloadHistory.current.push(downloadKbps);
+      downloadHistory.current.shift();
+    }
 
     if (activeRef.current) drawNetworkHistory(canvasRef.current, uploadHistory.current, downloadHistory.current);
-  }, [uploadKbps, downloadKbps]);
+  }, [uploadKbps, downloadKbps, sampleKey]);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -581,12 +589,16 @@ function drawNetworkCanvas(canvas: HTMLCanvasElement, ups: number[], dws: number
   const w = canvas.parentElement?.clientWidth || 248;
   const h = 90;
 
-  // Retina 屏幕高倍率清晰度处理
-  canvas.width = w * dpr;
-  canvas.height = h * dpr;
-  canvas.style.width = `${w}px`;
-  canvas.style.height = `${h}px`;
-  ctx.scale(dpr, dpr);
+  // 仅在画布尺寸或 DPR 变化时重设 backing store，避免每次遥测重绘重复分配像素缓冲。
+  const targetWidth = Math.round(w * dpr);
+  const targetHeight = Math.round(h * dpr);
+  if (canvas.width !== targetWidth || canvas.height !== targetHeight) {
+    canvas.width = targetWidth;
+    canvas.height = targetHeight;
+    canvas.style.width = `${w}px`;
+    canvas.style.height = `${h}px`;
+  }
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
   // 绘制横向网格参考线

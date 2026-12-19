@@ -92,6 +92,10 @@ impl Handler for SessionInner {
     async fn extended_reply(&mut self, reply: ExtendedReply) -> Result<(), Self::Error> {
         self.reply(Some(reply.id), reply.into())
     }
+
+    fn close(&mut self) {
+        self.requests.clear();
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -204,7 +208,10 @@ impl RawSftpSession {
 
         let (tx, rx) = oneshot::channel();
         self.requests.insert(id, tx);
-        self.tx.send(bytes)?;
+        if let Err(err) = self.tx.send(bytes) {
+            self.requests.remove(&id);
+            return Err(err.into());
+        }
 
         Ok(rx)
     }

@@ -1,4 +1,4 @@
-import { Alert, Button, Form, Input, Modal, Typography } from "antd";
+import { Alert, App as AntdApp, Button, Form, Input, Modal } from "antd";
 
 interface MigrationGateProps {
   open: boolean;
@@ -13,6 +13,7 @@ interface FormValues {
 }
 
 export function MigrationGate({ open, loading, error, onMigrate, onSkip }: MigrationGateProps) {
+  const { modal } = AntdApp.useApp();
   const [form] = Form.useForm<FormValues>();
   const oldPassword = Form.useWatch("oldPassword", form) ?? "";
   const canSubmit = oldPassword.trim().length >= 6;
@@ -86,13 +87,26 @@ export function MigrationGate({ open, loading, error, onMigrate, onSkip }: Migra
           </Button>
         </Form>
 
-        <Typography.Text
-          type="secondary"
-          style={{ display: "block", textAlign: "center", marginTop: 16, cursor: "pointer" }}
-          onClick={() => void onSkip()}
+        <Button
+          type="link"
+          size="small"
+          disabled={loading}
+          style={{ marginTop: 12, color: "var(--text-secondary)" }}
+          onClick={() => {
+            if (loading) return;
+            // 跳过迁移会销毁原有加密工作区，必须经过二次确认避免误点。
+            modal.confirm({
+              title: "确认跳过数据迁移？",
+              content: "跳过迁移将永久清除旧版本加密工作区中的主机与配置，并创建空白工作区。此操作无法撤销。",
+              okText: "确认跳过并重置",
+              cancelText: "取消",
+              okButtonProps: { danger: true },
+              onOk: () => onSkip(),
+            });
+          }}
         >
           忘记密码？跳过迁移（旧数据将丢失）
-        </Typography.Text>
+        </Button>
       </div>
     </Modal>
   );

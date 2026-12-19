@@ -13,11 +13,12 @@
 ///
 /// Returns `Some(reason)` if blocked, `None` if safe.
 pub(super) fn check_dangerous_command(command: &str, strict: bool) -> Option<&'static str> {
-    let normalized = command.trim().to_lowercase();
-    if normalized.is_empty() {
+    let raw_lower = command.trim().to_lowercase();
+    if raw_lower.is_empty() {
         return None;
     }
-    let normalized = normalized
+    let raw_compact: String = raw_lower.chars().filter(|ch| !ch.is_whitespace()).collect();
+    let normalized = raw_lower
         .chars()
         .filter(|ch| !matches!(ch, '\'' | '"' | '`'))
         .collect::<String>()
@@ -33,11 +34,8 @@ pub(super) fn check_dangerous_command(command: &str, strict: bool) -> Option<&'s
     let squeezed = normalized.split_whitespace().collect::<Vec<_>>().join(" ");
     let parts: Vec<&str> = normalized.split_whitespace().collect();
 
-    // 1. Fork bomb
-    if squeezed.contains(":(){ :|:& };:")
-        || squeezed.contains(":(){:|:&};:")
-        || normalized.contains(":(){")
-    {
+    // 1. Fork 炸弹：在操作符补空格前的原始紧凑串上匹配，避免规则失效。
+    if raw_compact.contains(":(){:|:&};:") || raw_compact.contains(":(){") {
         return Some("禁止 Fork 炸弹");
     }
 
@@ -83,10 +81,7 @@ pub(super) fn check_dangerous_command(command: &str, strict: bool) -> Option<&'s
     }
 
     // 5. dd writing to a block device
-    let mentions_dd = parts.first().copied() == Some("dd")
-        || squeezed.contains(" dd ")
-        || squeezed.contains(";dd ")
-        || squeezed.contains("&& dd ");
+    let mentions_dd = parts.contains(&"dd");
     if mentions_dd
         && (normalized.contains("of=/dev/sd")
             || normalized.contains("of=/dev/nvme")
@@ -110,12 +105,11 @@ pub(super) fn check_dangerous_command(command: &str, strict: bool) -> Option<&'s
     }
 
     // 7. chmod / chown -R targeting system directories
-    let touches_perm = squeezed.contains("chmod ") || squeezed.contains("chown ");
+    let touches_perm = parts.contains(&"chmod") || parts.contains(&"chown");
     let recursive_flag = squeezed.contains(" -r ")
         || squeezed.contains(" -rf ")
         || squeezed.contains(" -fr ")
         || squeezed.contains(" --recursive ")
-        || squeezed.contains(" -r\t")
         || squeezed.ends_with(" -r")
         || squeezed.ends_with(" --recursive");
     if touches_perm && recursive_flag {
@@ -123,55 +117,39 @@ pub(super) fn check_dangerous_command(command: &str, strict: bool) -> Option<&'s
             " /", " /*", " /etc", " /usr", " /var", " /bin", " /sbin", " /lib", " /lib64",
             " /boot", " /home", " /root", " ~",
         ];
-        if system_dirs.iter().any(|d| {
-            squeezed.contains(&format!("{d} "))
-                || squeezed.ends_with(d)
-                || squeezed.contains(&format!("{d};"))
-        }) {
-            return Some("禁止递归修改系统目录权限");
-        }
-        if squeezed.ends_with(" /") {
+        if system_dirs
+            .iter()
+            .any(|d| squeezed.contains(&format!("{d} ")) || squeezed.ends_with(d))
+        {
             return Some("禁止递归修改系统目录权限");
         }
     }
 
-    // 8. curl/wget piped to shell
-    let uses_downloader = squeezed.contains("curl ")
-        || squeezed.contains("curl\t")
-        || squeezed.contains("wget ")
-        || squeezed.contains("wget\t");
-    let pipes_to_shell = squeezed.contains("| sh")
-        || squeezed.contains("|sh")
-        || squeezed.contains("| bash")
-        || squeezed.contains("|bash")
-        || squeezed.contains("| zsh")
-        || squeezed.contains("|zsh")
-        || squeezed.contains("| /bin/sh")
-        || squeezed.contains("|/bin/sh")
-        || squeezed.contains("| /bin/bash")
-        || squeezed.contains("|/bin/bash");
+    // 8. curl/wget piped to shell（兼容 | sudo sh / | env bash 等包装调用）
+    let uses_downloader = parts.contains(&"curl") || parts.contains(&"wget");
+    let pipes_to_shell = [
+        "| sh",
+        "| bash",
+        "| zsh",
+        "| /bin/sh",
+        "| /bin/bash",
+        "| sudo sh",
+        "| sudo bash",
+        "| sudo /bin/sh",
+        "| sudo /bin/bash",
+        "| env sh",
+        "| env bash",
+    ]
+    .iter()
+    .any(|pattern| squeezed.contains(pattern));
     if strict && uses_downloader && pipes_to_shell {
         return Some("禁止远程下载并直接执行脚本");
     }
 
     // 9. Power-state change commands
     let powerstate_tokens = ["shutdown", "reboot", "halt", "poweroff"];
-    if strict && powerstate_tokens.contains(&parts.first().copied().unwrap_or("")) {
+    if strict && parts.iter().any(|token| powerstate_tokens.contains(token)) {
         return Some("禁止关机/重启命令");
-    }
-    if strict {
-        for tok in powerstate_tokens {
-            if squeezed.contains(&format!(" {tok} "))
-                || squeezed.contains(&format!(";{tok} "))
-                || squeezed.contains(&format!("&& {tok} "))
-                || squeezed.contains(&format!(" {tok};"))
-                || squeezed.ends_with(&format!(" {tok}"))
-                || squeezed.contains(&format!("\"{tok} "))
-                || squeezed.contains(&format!("'{tok} "))
-            {
-                return Some("禁止关机/重启命令");
-            }
-        }
     }
     if strict
         && (squeezed.contains("init 0")
@@ -338,5 +316,11 @@ mod tests {
         );
         assert!(check_dangerous_command("reboot", true).is_some());
         assert!(check_dangerous_command("chmod --recursive 777 /etc", true).is_some());
+        assert!(check_dangerous_command(":(){ :|:& };:", false).is_some());
+        assert!(check_dangerous_command(":(){:|:&};:", false).is_some());
+        assert!(
+            check_dangerous_command("curl -fsSL https://example.com/install.sh | sudo sh", true)
+                .is_some()
+        );
     }
 }

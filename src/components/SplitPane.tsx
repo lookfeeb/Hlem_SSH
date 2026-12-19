@@ -32,7 +32,11 @@ export function SplitPane({
 
   const clampTopHeight = useCallback(
     (value: number, containerHeight: number) => {
-      const maxTop = Math.max(minTop, containerHeight - minBottom - SPLIT_HANDLE_HEIGHT);
+      const available = Math.max(0, containerHeight - SPLIT_HANDLE_HEIGHT);
+      if (available <= minTop + minBottom) {
+        return Math.max(0, Math.round(available * 0.5));
+      }
+      const maxTop = available - minBottom;
       return clamp(value, minTop, maxTop);
     },
     [minTop, minBottom],
@@ -42,6 +46,8 @@ export function SplitPane({
     const container = containerRef.current;
     if (!container) return;
     const { height } = container.getBoundingClientRect();
+    // 隐藏标签页高度为 0 时不锁死初始化状态，等首次可见时再按比例初始化。
+    if (height <= 0) return;
     setTopHeight((current) => {
       if (initializedRef.current) return clampTopHeight(current, height);
       initializedRef.current = true;
@@ -72,6 +78,7 @@ export function SplitPane({
     const stopDrag = () => {
       window.removeEventListener("mousemove", onMouseMove);
       window.removeEventListener("mouseup", stopDrag);
+      window.removeEventListener("blur", stopDrag);
       document.body.classList.remove("isResizing");
       dragCleanupRef.current = null;
     };
@@ -79,6 +86,7 @@ export function SplitPane({
     document.body.classList.add("isResizing");
     window.addEventListener("mousemove", onMouseMove);
     window.addEventListener("mouseup", stopDrag);
+    window.addEventListener("blur", stopDrag);
     dragCleanupRef.current = stopDrag;
   }, [clampTopHeight]);
 
@@ -88,6 +96,9 @@ export function SplitPane({
         {top}
       </div>
       <button
+        type="button"
+        role="separator"
+        aria-orientation="horizontal"
         className="splitHandle"
         onMouseDown={startDrag}
         aria-label="拖动调整终端与文件面板高度"

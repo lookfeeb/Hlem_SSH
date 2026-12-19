@@ -1,6 +1,6 @@
 use tauri::{AppHandle, State};
 
-use super::{connect_session, ensure_vault_unlocked, AppResult, AppState};
+use super::{ensure_vault_unlocked, AppResult, AppState};
 use crate::remote::{ExecResult, TerminalInfo};
 
 #[tauri::command]
@@ -66,21 +66,6 @@ pub async fn terminal_close(
 ) -> AppResult<()> {
     ensure_vault_unlocked(&state)?;
     state.remote.terminal_close(&app, &terminal_id).await
-}
-
-#[tauri::command]
-pub async fn ssh_exec(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    session_id: String,
-    command: String,
-    timeout_ms: Option<u64>,
-) -> AppResult<ExecResult> {
-    let connection = connect_session(&app, &state, &session_id).await?;
-    state
-        .remote
-        .exec_on_connection(&connection.connection_id, command, timeout_ms)
-        .await
 }
 
 #[tauri::command]

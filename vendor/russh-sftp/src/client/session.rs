@@ -187,22 +187,20 @@ impl SftpSession {
         let mut files = vec![];
         let handle = self.session.opendir(path).await?.handle;
 
-        loop {
+        let read_result = loop {
             match self.session.readdir(handle.as_str()).await {
                 Ok(name) => {
-                    files = name
-                        .files
-                        .into_iter()
-                        .map(|f| (f.filename, f.attrs))
-                        .chain(files.into_iter())
-                        .collect();
+                    // 使用 extend 原地追加，避免每批 O(N^2) 重建整个条目数组。
+                    files.extend(name.files.into_iter().map(|f| (f.filename, f.attrs)));
                 }
-                Err(Error::Status(status)) if status.status_code == StatusCode::Eof => break,
-                Err(err) => return Err(err),
+                Err(Error::Status(status)) if status.status_code == StatusCode::Eof => break Ok(()),
+                Err(err) => break Err(err),
             }
-        }
+        };
 
-        self.session.close(handle).await?;
+        let close_result = self.session.close(handle).await;
+        read_result?;
+        close_result?;
 
         Ok(ReadDir {
             entries: files.into(),

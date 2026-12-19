@@ -55,4 +55,7 @@ pub trait Handler: Sized {
     ) -> impl Future<Output = Result<(), Self::Error>> + Send {
         async { Ok(()) }
     }
+
+    /// 流终止时清理挂起请求，避免在途等待方永久阻塞。
+    fn close(&mut self) {}
 }

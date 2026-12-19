@@ -131,6 +131,7 @@ pub(crate) const PARALLEL_DOWNLOAD_PARTS: u64 = 4;
 pub(crate) const PARALLEL_UPLOAD_THRESHOLD: u64 = 16 * 1024 * 1024;
 /// 并行上传并发度，与 SFTP 传输池对齐；每路写入互不重叠的文件范围。
 pub(crate) const PARALLEL_UPLOAD_PARTS: u64 = 4;
+#[cfg(test)]
 const TELEMETRY_BASE_COMMAND: &str = r#"sh -lc 'export LC_ALL=C;
 if read -r up _ < /proc/uptime 2>/dev/null; then printf "UPTIME %.0f\n" "$up"; fi;
 mem_total=0; mem_free=0; buffers=0; cached=0; sreclaimable=0; shmem=0; swap_total=0; swap_free=0;
@@ -198,48 +199,6 @@ if [ -r /proc/net/dev ]; then
   done < /proc/net/dev;
 fi;
 '"#;
-const TELEMETRY_IP_COMMAND: &str = r#"sh -lc 'export LC_ALL=C;
-public_ip="";
-if command -v curl >/dev/null 2>&1; then
-  public_ip=$(curl -4 -fsS --max-time 2 https://api.ipify.org 2>/dev/null || curl -4 -fsS --max-time 2 https://ifconfig.me/ip 2>/dev/null);
-fi;
-if [ -z "$public_ip" ] && command -v wget >/dev/null 2>&1; then
-  public_ip=$(wget -4 -qO- -T 2 https://api.ipify.org 2>/dev/null || wget -4 -qO- -T 2 https://ifconfig.me/ip 2>/dev/null);
-fi;
-case "$public_ip" in *[!0-9.]*|"") public_ip="";; esac;
-if [ -n "$public_ip" ]; then
-  printf "IP %s\n" "$public_ip";
-else
-  set -- $(hostname -I 2>/dev/null); [ -n "$1" ] && printf "IP %s\n" "$1";
-fi;
-ipv6="";
-if command -v ip >/dev/null 2>&1; then
-  ipv6=$(ip -6 addr show scope global 2>/dev/null | awk "/inet6 / { sub(/\/.*/, \"\", \$2); print \$2; exit }");
-fi;
-if [ -z "$ipv6" ]; then
-  for candidate in $(hostname -I 2>/dev/null); do
-    case "$candidate" in
-      *:*)
-        case "$candidate" in fe80:*|::1) ;; *) ipv6="$candidate"; break ;; esac
-        ;;
-    esac
-  done;
-fi;
-if [ -n "$ipv6" ]; then printf "IPV6 %s\n" "$ipv6"; else printf "IPV6 //\n"; fi;
-'"#;
-const TELEMETRY_DISK_COMMAND: &str = r#"sh -lc 'export LC_ALL=C;
-df -B1 -P 2>/dev/null | while read -r fs total used avail pct mount; do
-  [ "$fs" = "Filesystem" ] && continue;
-  [ "$total" -gt 0 ] 2>/dev/null || continue;
-  printf "DISK %s %s %s\n" "$mount" "$used" "$total";
-done;
-'"#;
-const TELEMETRY_PROCESS_COMMAND: &str = r#"sh -lc 'export LC_ALL=C;
-ps -eo pid=,comm=,pcpu=,rss= --sort=-pcpu 2>/dev/null | sed -n "1,8p" | while read -r pid name cpu rss; do
-  [ "$pid" -gt 0 ] 2>/dev/null || continue;
-  mem_mb=$((rss / 1024));
-  printf "PROC %s %s %s %s\n" "$pid" "$name" "$cpu" "$mem_mb";
-done'"#;
 
 /// Sentinel marker that frames each telemetry sample on the long-lived channel.
 /// Format printed by the remote loop is exactly `__HELM_TM_END__:<tag>\n`.
@@ -897,10 +856,17 @@ impl SftpRecord {
         if sessions.is_empty() {
             return self.session.clone();
         }
+        // 当传输池存在专用通道（索引 >= 1）时，跳过索引 0 的主浏览通道，
+        // 避免大文件批量读写在单条通道上阻塞目录列举与文件编辑。
+        let pool = if sessions.len() >= 2 {
+            &sessions[1..]
+        } else {
+            &sessions[..]
+        };
         let mut cursor = self.transfer_cursor.lock().await;
-        let index = *cursor % sessions.len();
+        let index = *cursor % pool.len();
         *cursor = cursor.wrapping_add(1);
-        sessions[index].clone()
+        pool[index].clone()
     }
 
     async fn wait_for_transfer_pool(&self) {

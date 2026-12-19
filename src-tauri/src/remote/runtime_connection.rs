@@ -13,21 +13,6 @@ impl RemoteRuntime {
             .collect()
     }
 
-    pub fn connect(
-        &self,
-        app: &AppHandle,
-        session: SessionConfig,
-        trusted: Option<KnownHostEntry>,
-    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = AppResult<ConnectionInfo>> + Send + '_>>
-    {
-        let app = app.clone();
-        let this = self.clone();
-        Box::pin(async move {
-            this.connect_inner(&app, session, trusted, true, ConnectionOrigin::Desktop)
-                .await
-        })
-    }
-
     pub fn connect_new(
         &self,
         app: &AppHandle,

@@ -119,7 +119,16 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
       if (!terminal) return;
       if (shouldRefresh && terminal.rows > 0) terminal.refresh(0, terminal.rows - 1);
       viewportFollowerRef.current?.handleLayoutComplete(terminalIdRef.current);
-      if (shouldFocus && terminalAvailableRef.current) terminal.focus();
+      // 仅当当前无弹窗打开且焦点不在其他表单输入元素时才自动聚焦终端，避免抢走模态框或命令栏焦点。
+      const activeElement = document.activeElement;
+      const focusBusy = Boolean(
+        document.querySelector(".ant-modal-wrap:not([style*='display: none']), .ant-drawer-open")
+        || (activeElement instanceof HTMLElement
+          && activeElement !== document.body
+          && !terminalHostRef.current?.contains(activeElement)
+          && activeElement.matches("input, textarea, select, [contenteditable='true']")),
+      );
+      if (shouldFocus && terminalAvailableRef.current && !focusBusy) terminal.focus();
     });
   }
 
@@ -219,13 +228,17 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
     let readbackTimer: ReturnType<typeof setTimeout> | undefined;
     let lastReadback = -Infinity;
     let lastCwd = "";
+    let lastCwdTerminalId: string | null | undefined = terminalIdRef.current;
     const readback = () => {
       readbackTimer = undefined;
       lastReadback = performance.now();
       const tail = promptHighlight.readback();
       if (terminal.buffer.active.type === "alternate") return;
+      if (lastCwdTerminalId !== terminalIdRef.current) {
+        lastCwdTerminalId = terminalIdRef.current;
+        lastCwd = "";
+      }
       const context = cwdContextRef.current;
-      if (!isTerminalAtBottom(terminal) && hasInteractiveTerminalMarker(tail)) terminal.scrollToBottom();
       const cwd = extractPromptCwd(tail, context.username, context.loginPath);
       if (cwd && cwd !== lastCwd) { lastCwd = cwd; context.onCwd(cwd); }
     };
@@ -270,6 +283,8 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
         return false;
       }
       if (event.ctrlKey && !event.shiftKey && !event.altKey && key === "l") {
+        // 备用屏幕（vim/tmux/htop 等）下把 Ctrl+L 透传给远端程序重绘，不本地清屏。
+        if (terminal.buffer.active.type === "alternate") return true;
         event.preventDefault();
         clearTerminal();
         return false;
@@ -595,7 +610,8 @@ type TerminalWriteOptions = {
 };
 
 function writeTerminalData(terminal: XtermTerminal, content: TerminalWriteData, options: TerminalWriteOptions = {}) {
-  const shouldStickToBottom = isTerminalAtBottom(terminal) || (options.bareCarriageReturn ?? hasBareCarriageReturn(content));
+  // 仅当视口本身位于底部时跟随滚底，避免进度条裸 CR 覆盖行时把用户向上翻阅的历史强行拽回底部。
+  const shouldStickToBottom = isTerminalAtBottom(terminal);
   terminal.write(content, () => {
     if (shouldStickToBottom || terminal.buffer.active.type === "alternate" || options.shouldForceFollow?.()) terminal.scrollToBottom();
     options.onWriteComplete?.();
@@ -630,21 +646,9 @@ function isTerminalAtBottom(terminal: XtermTerminal) {
   return buffer.viewportY >= Math.max(0, buffer.baseY - 1);
 }
 
-function hasBareCarriageReturn(value: TerminalWriteData) {
-  if (typeof value === "string") return /\r(?!\n)/.test(value);
-  for (let index = value.indexOf(13); index !== -1; index = value.indexOf(13, index + 1)) {
-    if (value[index + 1] !== 10) return true;
-  }
-  return false;
-}
 
-function hasInteractiveTerminalMarker(text: string) {
-  return (
-    /Package configuration|Configuring [^\r\n]+|<\s*(?:Ok|OK|Yes|No|Cancel|Back)\s*>/.test(text) ||
-    /[┌┐└┘─│╭╮╰╯═║╔╗╚╝]/.test(text) ||
-    /\x1b\(0/.test(text)
-  );
-}
+
+
 
 function hasTerminalControl(content: string) {
   return /[\x1b\r\n]/.test(content);

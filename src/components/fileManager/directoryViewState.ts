@@ -49,10 +49,6 @@ export function loadDirectoryViewState(session: DirectorySessionState): Director
   return { sftpId, currentPath: path, entries, expandedKeys };
 }
 
-export function clearDirectoryViewStateCache() {
-  directoryViewStateCache.clear();
-}
-
 export function sameDirectorySession(left: DirectorySessionIdentity, right: DirectorySessionIdentity) {
   return left.sessionId === right.sessionId && left.sftpId === right.sftpId;
 }

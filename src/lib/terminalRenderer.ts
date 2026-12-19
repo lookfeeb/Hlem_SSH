@@ -6,7 +6,14 @@ const WARM_RENDERER_MS = 5000;
 const MAX_GPU_TERMINALS = 2;
 const leases = new Set<TerminalRenderer>();
 let addonModule: Promise<typeof import("@xterm/addon-webgl")> | undefined;
-const loadAddon = async () => new (await (addonModule ??= import("@xterm/addon-webgl"))).WebglAddon();
+const loadAddon = async () => {
+  const loader = (addonModule ??= import("@xterm/addon-webgl").catch((error) => {
+    // 动态导入失败时清除缓存，允许后续重试而非永久锁定失败 Promise。
+    addonModule = undefined;
+    throw error;
+  }));
+  return new (await loader).WebglAddon();
+};
 
 /** Keep one recent background renderer warm, with a hard context limit. */
 export class TerminalRenderer {
@@ -40,10 +47,19 @@ export class TerminalRenderer {
     this.loading = true;
     const generation = ++this.generation;
     void this.factory().then((addon) => {
-      if (this.disposed || !this.enabled || generation !== this.generation) { addon.dispose(); return; }
+      if (this.disposed || !this.enabled || !this.active || generation !== this.generation) {
+        addon.dispose();
+        if (generation === this.generation) {
+          this.loading = false;
+          leases.delete(this);
+        }
+        return;
+      }
       this.loading = false;
       this.addon = addon;
-      this.lossListener = addon.onContextLoss(() => this.release());
+      this.lossListener = addon.onContextLoss(() => {
+        this.release();
+      });
       try { this.terminal.loadAddon(addon); }
       catch (error) { this.release(); console.warn("[helm] WebGL2 unavailable; using terminal fallback renderer", error); }
     }).catch((error) => {
@@ -63,5 +79,3 @@ export class TerminalRenderer {
     addon?.dispose();
   }
 }
-
-export function terminalRendererCount() { return leases.size; }

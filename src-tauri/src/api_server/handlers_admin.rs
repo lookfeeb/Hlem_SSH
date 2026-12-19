@@ -228,7 +228,7 @@ pub async fn rest_tunnels_update(
         verify_session_access_in_snapshot(&allowed_session_ids, &input.session_id)?;
         store
             .validate_tunnel_update(&tunnel_id, &input)
-            .map_err(map_err_500)?;
+            .map_err(map_config_mutation_error)?;
         input
     };
     state

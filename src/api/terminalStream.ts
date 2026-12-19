@@ -63,11 +63,33 @@ export async function onTerminalOutput(handler: (event: TerminalOutputEvent) => 
   return () => { outputHandlers.delete(handler); };
 }
 
+let closedUnlisten: (() => void) | null = null;
+let closedListenPromise: Promise<() => void> | null = null;
+
 export async function onTerminalClosed(handler: (event: TerminalClosedEvent) => void) {
   closedHandlers.add(handler);
-  // Only terminals closed before start use the lifecycle event fallback.
-  let unlisten: () => void;
-  try { unlisten = await listenEvent<TerminalClosedEvent>("terminal://closed", terminalClosed); }
-  catch (error) { closedHandlers.delete(handler); throw error; }
-  return () => { closedHandlers.delete(handler); unlisten(); };
+  // 全局复用单一 terminal://closed 监听，避免多次订阅触发 N^2 次回调。
+  try {
+    if (!closedUnlisten) {
+      closedListenPromise ??= listenEvent<TerminalClosedEvent>("terminal://closed", terminalClosed);
+      const unlisten = await closedListenPromise;
+      if (closedHandlers.size === 0) {
+        unlisten();
+      } else {
+        closedUnlisten = unlisten;
+      }
+      closedListenPromise = null;
+    }
+  } catch (error) {
+    closedListenPromise = null;
+    closedHandlers.delete(handler);
+    throw error;
+  }
+  return () => {
+    closedHandlers.delete(handler);
+    if (closedHandlers.size === 0 && closedUnlisten) {
+      closedUnlisten();
+      closedUnlisten = null;
+    }
+  };
 }

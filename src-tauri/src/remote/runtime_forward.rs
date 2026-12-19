@@ -468,7 +468,7 @@ impl RemoteRuntime {
             forward_type: ForwardType::Remote,
             bind_host: options.remote_bind_host,
             bind_port: assigned_port,
-            target_host: "local".to_string(),
+            target_host: target.local_host.clone(),
             target_port: target.local_port,
             status: TaskStatus::Running,
             started_at: now(),

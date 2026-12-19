@@ -331,7 +331,7 @@ export function useSessionRuntime({
   }
 
   async function closeSession(id: string) {
-    const session = sessions.find((item) => item.id === id);
+    const session = sessionsRef.current.find((item) => item.id === id);
     manualDisconnectSessionIdsRef.current.add(id);
     hostKeyConfirmationsRef.current.delete(id);
     cancelReconnect(id);
@@ -356,13 +356,15 @@ export function useSessionRuntime({
 
   function closeSessionTabs(ids: string[]) {
     const idSet = new Set(ids);
+    let nextIds: string[] | null = null;
     setOpenSessionIds((current) => {
-      const nextIds = remainingOpenSessionIds(current, idSet);
-      setActiveSessionId((currentActiveId) => (
-        activeSessionIdAfterClose(currentActiveId, nextIds, idSet)
-      ));
+      nextIds = remainingOpenSessionIds(current, idSet);
       return nextIds;
     });
+    // 避免在 setOpenSessionIds 更新函数内部嵌套调用另一个 setState。
+    setActiveSessionId((currentActiveId) => (
+      activeSessionIdAfterClose(currentActiveId, nextIds ?? [], idSet)
+    ));
   }
 
   function removeRuntimeSession(id: string) {
@@ -385,7 +387,7 @@ export function useSessionRuntime({
   function resolveDisconnectTarget(session: RemoteSession) {
     if (isRuntimeSession(session)) return session;
     if (session.connectionId) {
-      return sessions.find((item) => item.connectionId === session.connectionId) ?? session;
+      return sessionsRef.current.find((item) => item.connectionId === session.connectionId) ?? session;
     }
     return runtimeSessionsForConfig(remoteSessionConfigId(session)).find((item) => item.state === "connected" || item.connectionId);
   }

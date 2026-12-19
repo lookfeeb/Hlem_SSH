@@ -124,7 +124,7 @@ export function LogWindowApp() {
         {error && <Alert className="logWindowError" type="error" showIcon title="读取日志失败" description={error} action={<Button size="small" onClick={() => void loadLogs()}>重试</Button>} />}
         {copyError && <span className="logWindowCopyError" role="alert">复制失败，请重试</span>}
         <section className="logWindowTableCard" aria-label="操作日志列表" aria-busy={loading}>
-          <div className="logWindowTableScroll" key={`${currentPage}:${query}:${status}:${action}`}>
+          <div className="logWindowTableScroll">
             <table className="logWindowTable">
               <colgroup><col className="logColExpand" /><col className="logColTime" /><col className="logColType" /><col /><col className="logColStatus" /><col className="logColDuration" /></colgroup>
               <thead><tr><th aria-label="详情" /><th scope="col">时间</th><th scope="col">类型</th><th scope="col">命令 / 操作</th><th scope="col">状态</th><th scope="col">耗时</th></tr></thead>

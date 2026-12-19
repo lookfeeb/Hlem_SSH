@@ -1,6 +1,6 @@
 [package]
 name = "helm"
-version = "0.0.61"
+version = "0.0.62"
 description = "A Tauri SSH and SFTP desktop workbench prototype"
 authors = ["HelM"]
 edition = "2021"
@@ -58,7 +58,6 @@ windows-sys = { version = "0.61", features = [
   "Wdk_System_SystemServices",
   "Win32_Foundation",
   "Win32_Networking_WinSock",
-  "Win32_Security",
   "Win32_Storage_FileSystem",
   "Win32_System_SystemInformation",
   "Win32_System_Threading",

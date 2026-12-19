@@ -8,8 +8,9 @@ import {
   RightOutlined,
   SettingOutlined,
 } from "@ant-design/icons";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { App as AntdApp, Badge, Button, Space, Tooltip } from "antd";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { App as AntdApp, Badge, Button, Dropdown, Space, Tooltip } from "antd";
+import type { MenuProps } from "antd";
 import { isTauriRuntime } from "../api/runtime";
 import type { ConnectionState, RemoteSession, TransferInfo } from "../types";
 
@@ -173,42 +174,65 @@ export function TopBar({
     element.scrollBy({ left: direction * distance, behavior: "smooth" });
   }, []);
 
+  const confirmDisconnect = useCallback((session: RemoteSession) => {
+    if (disconnectConfirmationRef.current === session.id) return;
+    disconnectConfirmationRef.current = session.id;
+    const clearConfirmation = () => {
+      if (disconnectConfirmationRef.current === session.id) {
+        disconnectConfirmationRef.current = null;
+      }
+    };
+    modal.confirm({
+      title: "断开 SSH 连接？",
+      content: `确定要断开“${session.name}”吗？`,
+      okText: "断开连接",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: () => {
+        clearConfirmation();
+        onDisconnect(session);
+      },
+      onCancel: clearConfirmation,
+      afterClose: clearConfirmation,
+    });
+  }, [modal, onDisconnect]);
+
   const handleSessionTabClick = useCallback((session: RemoteSession) => {
     if (session.id !== activeSessionId) {
       onActivate(session.id);
       return;
     }
+    // 点击已激活的已连接/连接中标签不再误触断开确认或取消连接，仅在离线/失败态快捷重连。
     const state = sessionState(session, connectingSessionIds);
-    if (state === "connected") {
-      if (disconnectConfirmationRef.current === session.id) return;
-      disconnectConfirmationRef.current = session.id;
-      const clearConfirmation = () => {
-        if (disconnectConfirmationRef.current === session.id) {
-          disconnectConfirmationRef.current = null;
-        }
-      };
-      modal.confirm({
-        title: "断开 SSH 连接？",
-        content: `确定要断开“${session.name}”吗？`,
-        okText: "断开连接",
-        okButtonProps: { danger: true },
-        cancelText: "取消",
-        onOk: () => {
-          clearConfirmation();
-          onDisconnect(session);
-        },
-        onCancel: clearConfirmation,
-        afterClose: clearConfirmation,
-      });
-    } else if (state === "connecting") {
-      onCancelConnect(session.id);
-    } else if (state === "disconnected" || state === "failed") {
+    if (state === "disconnected" || state === "failed") {
       onConnect(session);
     }
-  }, [activeSessionId, connectingSessionIds, modal, onActivate, onCancelConnect, onConnect, onDisconnect]);
+  }, [activeSessionId, connectingSessionIds, onActivate, onConnect]);
+
+  // 同名多开标签自动追加序号（如 "Prod (2)"），便于区分同主机多个终端会话。
+  const tabDisplayLabels = useMemo(() => {
+    const totals = new Map<string, number>();
+    for (const session of tabSessions) {
+      totals.set(session.name, (totals.get(session.name) ?? 0) + 1);
+    }
+    const seen = new Map<string, number>();
+    const labels = new Map<string, string>();
+    for (const session of tabSessions) {
+      const index = (seen.get(session.name) ?? 0) + 1;
+      seen.set(session.name, index);
+      labels.set(session.id, (totals.get(session.name) ?? 0) > 1 ? `${session.name} (${index})` : session.name);
+    }
+    return labels;
+  }, [tabSessions]);
 
   return (
-    <header className="topBar" onMouseDown={handleWindowMouseDown}>
+    <header
+      className="topBar"
+      onMouseDown={handleWindowMouseDown}
+      onDoubleClick={(event) => {
+        if (shouldDragWindow(event.target)) void toggleMainWindowMaximize();
+      }}
+    >
       <div className="brand">
         <span className="brandMark">
           <img className="brandIcon" src="./Helm_icon.svg" alt="" aria-hidden="true" />
@@ -234,41 +258,67 @@ export function TopBar({
           size="small"
           onClick={() => scrollSessionTabs(-1)}
         />
-        <div className="sessionTabsViewport" ref={tabsViewportRef}>
+        <div
+          className="sessionTabsViewport"
+          ref={tabsViewportRef}
+          onWheel={(event) => {
+            const element = tabsViewportRef.current;
+            if (!element || element.scrollWidth <= element.clientWidth) return;
+            if (Math.abs(event.deltaY) > Math.abs(event.deltaX)) {
+              element.scrollLeft += event.deltaY;
+            }
+          }}
+        >
           <div className="sessionTabsList" role="tablist" aria-orientation="horizontal">
             {tabSessions.map((session) => {
               const state = sessionState(session, connectingSessionIds);
               const stateText = sessionStateText(state);
               const active = session.id === activeSessionId;
+              const displayLabel = tabDisplayLabels.get(session.id) ?? session.name;
+              const tabMenuItems: MenuProps["items"] = [
+                ...(state === "connected"
+                  ? [{ key: "disconnect", label: "断开连接", danger: true, onClick: () => confirmDisconnect(session) }]
+                  : state === "connecting"
+                    ? [{ key: "cancel", label: "取消连接", danger: true, onClick: () => onCancelConnect(session.id) }]
+                    : [{ key: "connect", label: "重新连接", onClick: () => onConnect(session) }]),
+                { key: "close", label: "关闭标签", onClick: () => onClose(session.id) },
+              ];
               return (
-                <div
-                  key={session.id}
-                  className={`sessionTab sessionTab-${state}${active ? " sessionTab-active" : ""}`}
-                  role="presentation"
-                >
-                  <button
-                    type="button"
-                    role="tab"
-                    aria-selected={active}
-                    aria-label={`${stateText}：${session.name}`}
-                    className="sessionTabButton"
-                    title={`${stateText}：${session.name}`}
-                    onClick={() => handleSessionTabClick(session)}
+                <Dropdown key={session.id} menu={{ items: tabMenuItems }} trigger={["contextMenu"]}>
+                  <div
+                    className={`sessionTab sessionTab-${state}${active ? " sessionTab-active" : ""}`}
+                    role="presentation"
+                    onAuxClick={(event) => {
+                      if (event.button === 1) {
+                        event.preventDefault();
+                        onClose(session.id);
+                      }
+                    }}
                   >
-                    <span className={`sessionTabLabel sessionTabLabel-${state}`}>
-                      <span className={`sessionTabState sessionTabState-${state}`} aria-hidden="true" />
-                      <span className="sessionTabName">{session.name}</span>
-                    </span>
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={`关闭 ${session.name}`}
-                    className="sessionTabClose"
-                    onClick={() => onClose(session.id)}
-                  >
-                    <CloseOutlined />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      aria-label={`${stateText}：${displayLabel}`}
+                      className="sessionTabButton"
+                      title={`${stateText}：${displayLabel}`}
+                      onClick={() => handleSessionTabClick(session)}
+                    >
+                      <span className={`sessionTabLabel sessionTabLabel-${state}`}>
+                        <span className={`sessionTabState sessionTabState-${state}`} aria-hidden="true" />
+                        <span className="sessionTabName">{displayLabel}</span>
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`关闭 ${displayLabel}`}
+                      className="sessionTabClose"
+                      onClick={() => onClose(session.id)}
+                    >
+                      <CloseOutlined />
+                    </button>
+                  </div>
+                </Dropdown>
               );
             })}
           </div>

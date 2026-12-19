@@ -46,9 +46,7 @@ pub use desktop::{
     local_path_exists, open_database_dir, open_external_url, open_path_dir,
 };
 pub use remote::{
-    connection_list, forward_list, forward_start_dynamic, forward_start_local,
-    forward_start_remote, forward_stop, latency_probe, telemetry_snapshot, telemetry_start,
-    telemetry_stop,
+    connection_list, forward_list, forward_stop, latency_probe, telemetry_start, telemetry_stop,
 };
 pub use sessions::{
     group_create, group_delete, group_update, session_clear_recent, session_create, session_delete,
@@ -56,13 +54,13 @@ pub use sessions::{
     ssh_trust_host_key,
 };
 pub use sftp::{
-    sftp_close, sftp_copy, sftp_create_file, sftp_delete, sftp_exists, sftp_list, sftp_mkdir,
-    sftp_open, sftp_read_text, sftp_rename, sftp_resolve_target, sftp_search, sftp_write_text,
+    sftp_copy, sftp_create_file, sftp_delete, sftp_exists, sftp_list, sftp_mkdir, sftp_open,
+    sftp_read_text, sftp_rename, sftp_resolve_target, sftp_search, sftp_write_text,
     transfer_cancel, transfer_download, transfer_history_clear_finished, transfer_history_snapshot,
     transfer_pause, transfer_remove, transfer_resume, transfer_retry, transfer_upload,
 };
 pub use terminal::{
-    ssh_exec, ssh_exec_on_connection, terminal_ack, terminal_close, terminal_open, terminal_resize,
+    ssh_exec_on_connection, terminal_ack, terminal_close, terminal_open, terminal_resize,
     terminal_start, terminal_write,
 };
 pub use vault::{
@@ -305,33 +303,6 @@ fn ensure_vault_unlocked(state: &State<'_, AppState>) -> AppResult<()> {
 
 fn lock_poisoned<T>(_: T) -> AppError {
     AppError::Crypto("工作区状态锁已损坏".to_string())
-}
-
-async fn connect_session(
-    app: &AppHandle,
-    state: &State<'_, AppState>,
-    session_id: &str,
-) -> AppResult<ConnectionInfo> {
-    let _config_guard = state.connection_config_gate.read().await;
-    let (session, known_host) = session_bundle(state, session_id)?;
-    let connection = state
-        .remote
-        .connect(app, session.clone(), known_host)
-        .await?;
-    let still_valid = with_store(state, |store| {
-        session_matches_current_connection_config(store, &session)
-    })
-    .unwrap_or(false);
-    if !still_valid {
-        let _ = state
-            .remote
-            .shutdown_connection(app, &connection.connection_id)
-            .await;
-        return Err(AppError::InvalidInput(
-            "会话配置已变更，请重新连接".to_string(),
-        ));
-    }
-    Ok(connection)
 }
 
 async fn connect_session_new(

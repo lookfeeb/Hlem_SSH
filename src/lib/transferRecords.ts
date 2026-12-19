@@ -30,8 +30,9 @@ export function canRemoveTransfer(transfer: TransferInfo) {
   return !isActiveTransfer(transfer);
 }
 
+// 仅以后端终态 completed 判定完成，避免校验或替换阶段失败但字节数已满时被误判为已完成。
 export function isTransferDone(transfer: TransferInfo) {
-  return transfer.bytesTotal > 0 && transfer.bytesDone >= transfer.bytesTotal;
+  return transfer.status === "completed";
 }
 
 export function mergeTransferInfo(current: TransferInfo, incoming: TransferInfo) {

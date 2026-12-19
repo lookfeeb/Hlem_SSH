@@ -184,6 +184,8 @@ export function FileDialogs({
               showIcon
               blockNode
               virtual
+              height={220}
+              itemHeight={26}
               expandAction={false}
               autoExpandParent={false}
               selectedKeys={[dialog.value]}

@@ -7,7 +7,6 @@ import type {
   HostKeyVerification,
   LatencyProbeResult,
   RemoteFileEntry,
-  ServerTelemetry,
   SftpChangedEvent,
   SftpInfo,
   TelemetryJobInfo,
@@ -43,8 +42,6 @@ export const remoteApi = {
   resizeTerminal: (terminalId: string, cols: number, rows: number) =>
     call<void>("terminal_resize", { terminalId, cols, rows }),
   closeTerminal: (terminalId: string) => call<void>("terminal_close", { terminalId }),
-  exec: (sessionId: string, command: string, timeoutMs = 20000) =>
-    call<ExecResult>("ssh_exec", { sessionId, command, timeoutMs }),
   execOnConnection: (connectionId: string, command: string, timeoutMs = 20000) =>
     call<ExecResult>("ssh_exec_on_connection", {
       connectionId,
@@ -112,35 +109,8 @@ export const remoteApi = {
   startTelemetry: (connectionId: string, sessionId: string, intervalMs = 5000) =>
     call<TelemetryJobInfo>("telemetry_start", { connectionId, sessionId, intervalMs }),
   stopTelemetry: (jobId: string) => call<void>("telemetry_stop", { jobId }),
-  telemetrySnapshot: (connectionId: string) =>
-    call<ServerTelemetry>("telemetry_snapshot", { connectionId }, { retries: 1, timeoutMs: 45_000 }),
   probeLatency: (connectionId: string, samples = 5) =>
     call<LatencyProbeResult>("latency_probe", { connectionId, samples }, { timeoutMs: 30_000 }),
-  startLocalForward: (
-    sessionId: string,
-    bindHost: string,
-    bindPort: number,
-    remoteHost: string,
-    remotePort: number,
-    tunnelId?: string | null,
-  ) =>
-    call<ForwardInfo>("forward_start_local", { sessionId, bindHost, bindPort, remoteHost, remotePort, tunnelId }),
-  startRemoteForward: (
-    sessionId: string,
-    remoteBindHost: string,
-    remoteBindPort: number,
-    localHost: string,
-    localPort: number,
-    tunnelId?: string | null,
-  ) =>
-    call<ForwardInfo>("forward_start_remote", { sessionId, remoteBindHost, remoteBindPort, localHost, localPort, tunnelId }),
-  startDynamicForward: (sessionId: string, bindHost: string, bindPort: number, tunnelId?: string | null) =>
-    call<ForwardInfo>("forward_start_dynamic", {
-      sessionId,
-      bindHost,
-      bindPort,
-      tunnelId,
-    }),
   stopForward: (forwardId: string) => call<void>("forward_stop", { forwardId }),
   listForwards: () => call<ForwardInfo[]>("forward_list", undefined, { retries: 1 }),
   onForwardStatus: (handler: (payload: ForwardStatusEvent) => void) => listenEvent(EVENT_NAMES.forwardStatus, handler),

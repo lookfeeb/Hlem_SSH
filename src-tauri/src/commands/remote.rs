@@ -1,10 +1,7 @@
 use tauri::{AppHandle, State};
 
-use super::{connect_session, ensure_vault_unlocked, AppResult, AppState};
-use crate::remote::{
-    ForwardInfo, ForwardLocalOptions, ForwardRemoteOptions, LatencyProbeResult, ServerTelemetry,
-    TelemetryJobInfo,
-};
+use super::{ensure_vault_unlocked, AppResult, AppState};
+use crate::remote::{ForwardInfo, LatencyProbeResult, TelemetryJobInfo};
 
 #[tauri::command]
 pub async fn connection_list(
@@ -46,118 +43,6 @@ pub async fn telemetry_stop(state: State<'_, AppState>, job_id: String) -> AppRe
 }
 
 #[tauri::command]
-pub async fn telemetry_snapshot(
-    state: State<'_, AppState>,
-    connection_id: String,
-) -> AppResult<ServerTelemetry> {
-    ensure_vault_unlocked(&state)?;
-    state.remote.telemetry_snapshot(&connection_id).await
-}
-
-#[tauri::command]
-// Tauri maps these flat named parameters directly from the existing IPC API.
-#[allow(clippy::too_many_arguments)]
-pub async fn forward_start_local(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    session_id: String,
-    bind_host: String,
-    bind_port: u16,
-    remote_host: String,
-    remote_port: u16,
-    tunnel_id: Option<String>,
-) -> AppResult<ForwardInfo> {
-    let _operation_guard = state.tunnel_operation.lock().await;
-    if let Some(tunnel_id) = tunnel_id.as_deref() {
-        if let Some(existing) = state.remote.desktop_forward_for_tunnel(tunnel_id).await {
-            return Ok(existing);
-        }
-    }
-    let connection = connect_session(&app, &state, &session_id).await?;
-    state
-        .remote
-        .forward_start_local(
-            &app,
-            ForwardLocalOptions {
-                tunnel_id,
-                session_id,
-                connection_id: connection.connection_id,
-                bind_host,
-                bind_port,
-                remote_host,
-                remote_port,
-            },
-        )
-        .await
-}
-
-#[tauri::command]
-// Tauri maps these flat named parameters directly from the existing IPC API.
-#[allow(clippy::too_many_arguments)]
-pub async fn forward_start_remote(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    session_id: String,
-    remote_bind_host: String,
-    remote_bind_port: u16,
-    local_host: String,
-    local_port: u16,
-    tunnel_id: Option<String>,
-) -> AppResult<ForwardInfo> {
-    let _operation_guard = state.tunnel_operation.lock().await;
-    if let Some(tunnel_id) = tunnel_id.as_deref() {
-        if let Some(existing) = state.remote.desktop_forward_for_tunnel(tunnel_id).await {
-            return Ok(existing);
-        }
-    }
-    let connection = connect_session(&app, &state, &session_id).await?;
-    state
-        .remote
-        .forward_start_remote(
-            &app,
-            ForwardRemoteOptions {
-                tunnel_id,
-                session_id,
-                connection_id: connection.connection_id,
-                remote_bind_host,
-                remote_bind_port,
-                local_host,
-                local_port,
-            },
-        )
-        .await
-}
-
-#[tauri::command]
-pub async fn forward_start_dynamic(
-    app: AppHandle,
-    state: State<'_, AppState>,
-    session_id: String,
-    bind_host: String,
-    bind_port: u16,
-    tunnel_id: Option<String>,
-) -> AppResult<ForwardInfo> {
-    let _operation_guard = state.tunnel_operation.lock().await;
-    if let Some(tunnel_id) = tunnel_id.as_deref() {
-        if let Some(existing) = state.remote.desktop_forward_for_tunnel(tunnel_id).await {
-            return Ok(existing);
-        }
-    }
-    let connection = connect_session(&app, &state, &session_id).await?;
-    state
-        .remote
-        .forward_start_dynamic(
-            &app,
-            session_id,
-            connection.connection_id,
-            bind_host,
-            bind_port,
-            tunnel_id,
-        )
-        .await
-}
-
-#[tauri::command]
 pub async fn forward_stop(
     app: AppHandle,
     state: State<'_, AppState>,
@@ -184,7 +69,6 @@ pub async fn forward_stop(
 
 #[tauri::command]
 pub async fn forward_list(state: State<'_, AppState>) -> AppResult<Vec<ForwardInfo>> {
-    let _operation_guard = state.tunnel_operation.lock().await;
     ensure_vault_unlocked(&state)?;
     Ok(state.remote.forward_list().await)
 }

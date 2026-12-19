@@ -572,12 +572,11 @@ impl JobRecord {
         }
         let text_bytes = text.len();
         let mut state = self.state.write().await;
-        if self.cancel_requested() || state.snapshot.status == JobStatus::Canceling {
-            drop(state);
-            self.finish_canceled().await;
-            return;
-        }
-        if state.snapshot.status.is_terminal() {
+        // 取消中仅丢弃后续残留输出，等待执行协程完成远端进程终止后再统一提交 Canceled 终态。
+        if self.cancel_requested()
+            || state.snapshot.status == JobStatus::Canceling
+            || state.snapshot.status.is_terminal()
+        {
             return;
         }
         let truncated = if kind == "stdout" {

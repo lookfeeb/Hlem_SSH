@@ -41,9 +41,12 @@ export function AppStatusBar({ activeSession, sessions, connectingSessionIds }: 
   const sftpText = connected ? (activeSession?.sftpId ? "SFTP 就绪" : "SFTP 未打开") : "SFTP 离线";
 
   useEffect(() => {
+    // 仅在活动会话已连接时刷新连接时长，离线状态下停止每秒空转重渲染。
+    if (!connected) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
-  }, []);
+  }, [connected]);
 
   const handleCopy = async () => {
     if (!activeHost) return;

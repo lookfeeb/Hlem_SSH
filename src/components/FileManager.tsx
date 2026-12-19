@@ -38,7 +38,7 @@ import { useMountedRef } from "../lib/reactLifecycle";
 import { onSftpDirectoryInvalidation } from "../lib/sftpDirectoryEvents";
 import { createLatestRequestTracker } from "../lib/keyedInFlight";
 import { sortRemoteEntries, compareEntryGroup, compareEntryName, formatBeijingModifiedTime } from "../lib/fileClassify";
-import { fileCategoryMeta } from "./fileManager/fileIcons";
+import { fileCategoryInfo, fileCategoryMeta } from "./fileManager/fileIcons";
 import { QuickCommandDock, QuickCommandTopArea } from "./fileManager/QuickCommandPanel";
 import { FileDialogs, operationLabel, type FileDialogState } from "./fileManager/FileDialogs";
 import { DirectoryTree, buildTreeData } from "./fileManager/DirectoryTree";
@@ -62,7 +62,7 @@ interface FileManagerProps {
   onRemoteSearch: (query: string, signal?: AbortSignal) => Promise<string | null>;
   onListDirectory: (path: string, force?: boolean) => Promise<RemoteFileEntry[]>;
   onFileOperation: (operation: FileOperation) => Promise<string[]>;
-  onUploadFiles: (localPaths: string[], targetDirectory: string) => Promise<void>;
+  onUploadFiles: (localPaths: string[], targetDirectory: string) => Promise<boolean>;
   onDownloadFiles: (files: RemoteDownloadSelection[]) => Promise<void>;
   onReadText: (path: string, sessionId?: string) => Promise<string>;
   onWriteText: (path: string, content: string, sessionId?: string) => Promise<void>;
@@ -113,8 +113,8 @@ const baseColumns: ColumnsType<RemoteFileEntry> = [
     title: "类型",
     key: "type",
     render: (_, entry) => {
-      const meta = fileCategoryMeta(entry);
-      return <span className={`fileTypeBadge fileTypeBadge-${meta.category}`} title={meta.description}>{meta.label}</span>;
+      const info = fileCategoryInfo(entry);
+      return <span className={`fileTypeBadge fileTypeBadge-${info.category}`} title={info.description}>{info.label}</span>;
     },
   },
   {
@@ -187,7 +187,7 @@ function typeLabelTextWidth(label: string) {
 
 function autoTypeColumnWidth(entries: RemoteFileEntry[]) {
   const minLabelWidth = TYPE_COLUMN_LABEL_MIN_CHARS * 13;
-  const labelWidth = entries.reduce((max, entry) => Math.max(max, typeLabelTextWidth(fileCategoryMeta(entry).label)), minLabelWidth);
+  const labelWidth = entries.reduce((max, entry) => Math.max(max, typeLabelTextWidth(fileCategoryInfo(entry).label)), minLabelWidth);
   return Math.min(TYPE_COLUMN_MAX_WIDTH, Math.max(TYPE_COLUMN_MIN_WIDTH, Math.ceil(labelWidth + TYPE_COLUMN_CELL_CHROME)));
 }
 
@@ -463,7 +463,14 @@ function FileManagerView({
   }, [files, filesMatchCurrentPath, path, selectedRowKeys]);
   const directoryChanging = canUseFiles && (filesLoading || !filesMatchCurrentPath);
   const tableLoading = searching || refreshing || directoryChanging;
-  const treeData = useMemo(() => buildTreeData(directoryEntries, path, new Set(directoryLoadingKeys)), [directoryEntries, path, directoryLoadingKeys]);
+  const treeData = useMemo(
+    () => (
+      dialog && (dialog.kind === "copy" || dialog.kind === "move")
+        ? buildTreeData(directoryEntries, path, new Set(directoryLoadingKeys))
+        : []
+    ),
+    [dialog, directoryEntries, path, directoryLoadingKeys],
+  );
   const commandItems = useMemo(
     () =>
       [...quickCommands]
@@ -734,16 +741,28 @@ function FileManagerView({
     if (!active || !canUseFiles) return;
     let disposed = false;
     let unlisten: (() => void) | undefined;
+    // 判断 Tauri 原生拖放坐标是否落在当前文件面板内，避免拖到终端或侧栏误触发上传。
+    const isDropInsideFilePanel = (position?: { x: number; y: number }) => {
+      const surface = tableSurfaceRef.current;
+      if (!surface || !position) return true;
+      const rect = surface.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return false;
+      const dpr = window.devicePixelRatio || 1;
+      const x = position.x / dpr;
+      const y = position.y / dpr;
+      return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+    };
     void import("@tauri-apps/api/webview")
       .then(({ getCurrentWebview }) =>
         getCurrentWebview().onDragDropEvent((event) => {
           if (disposed) return;
           if (event.payload.type === "enter" || event.payload.type === "over") {
-            setDragging(true);
+            setDragging(isDropInsideFilePanel(event.payload.position));
           } else if (event.payload.type === "leave") {
             setDragging(false);
           } else if (event.payload.type === "drop") {
             setDragging(false);
+            if (!isDropInsideFilePanel(event.payload.position)) return;
             void uploadPaths(event.payload.paths);
           }
         }),
@@ -762,7 +781,7 @@ function FileManagerView({
       disposed = true;
       unlisten?.();
     };
-  }, [active, canUseFiles, path]);
+  }, [active, canUseFiles]);
 
   useEffect(() => {
     if (active) return;
@@ -854,14 +873,24 @@ function FileManagerView({
           shadow: true,
           backgroundColor: "#f7f9fc",
         });
-        await Promise.all([
+        let unlistenError: (() => void) | undefined;
+        let unlistenDestroyed: (() => void) | undefined;
+        const cleanupWindowListeners = () => {
+          unlistenError?.();
+          unlistenDestroyed?.();
+          unlistenError = undefined;
+          unlistenDestroyed = undefined;
+        };
+        [unlistenError, unlistenDestroyed] = await Promise.all([
           webview.once("tauri://error", (event) => {
+            cleanupWindowListeners();
             closeDetachedEditorChannel(channel);
             if (mountedRef.current && openingEditorRequestRef.current === requestId) {
               message.error(getErrorMessage(event.payload));
             }
           }),
           webview.once("tauri://destroyed", () => {
+            cleanupWindowListeners();
             closeDetachedEditorChannel(channel);
           }),
         ]);
@@ -910,11 +939,12 @@ function FileManagerView({
     if (localPaths.length === 0) return;
     const requestSessionId = session.id;
     const requestSftpId = session.sftpId ?? null;
-    const targetDirectory = path;
+    const targetDirectory = pathRef.current;
     try {
-      await onUploadFiles(localPaths, targetDirectory);
+      const started = await onUploadFiles(localPaths, targetDirectory);
       if (
-        mountedRef.current
+        started
+        && mountedRef.current
         && sessionIdRef.current === requestSessionId
         && directoryStateSftpIdRef.current === requestSftpId
       ) {
@@ -933,6 +963,7 @@ function FileManagerView({
 
   function goParent() {
     if (!canUseFiles) return;
+    setSelectedRowKeys([]);
     onPathChange(getParentPath(path));
     setSearchText("");
     setFocusedPath(null);
@@ -1404,7 +1435,10 @@ function FileManagerView({
               event.preventDefault();
               setDragging(true);
             }}
-            onDragLeave={() => setDragging(false)}
+            onDragLeave={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+              setDragging(false);
+            }}
             onDrop={(event) => {
               if (!canUseFiles) return;
               event.preventDefault();
@@ -1440,9 +1474,28 @@ function FileManagerView({
               onRow={(entry) => ({
                 onClick: (event) => {
                   if (!canUseFiles) return;
-                  // Checkbox clicks keep Ant Design's multi-selection behavior.
+                  // 复选框列保留 Ant Design 原生多选；支持 Ctrl/Meta 切换与 Shift 范围连选。
                   if (event.target instanceof Element && event.target.closest(".ant-table-selection-column")) return;
-                  setSelectedRowKeys([entry.path || joinPath(path, entry.name)]);
+                  const entryKey = entry.path || joinPath(path, entry.name);
+                  if (event.shiftKey && selectedRowKeys.length > 0) {
+                    const allKeys = files.map((item) => item.path || joinPath(path, item.name));
+                    const anchorIndex = allKeys.indexOf(selectedRowKeys[selectedRowKeys.length - 1]);
+                    const targetIndex = allKeys.indexOf(entryKey);
+                    if (anchorIndex >= 0 && targetIndex >= 0) {
+                      const [start, end] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex];
+                      setSelectedRowKeys(allKeys.slice(start, end + 1));
+                      return;
+                    }
+                  }
+                  if (event.ctrlKey || event.metaKey) {
+                    setSelectedRowKeys((current) =>
+                      current.includes(entryKey)
+                        ? current.filter((key) => key !== entryKey)
+                        : [...current, entryKey],
+                    );
+                    return;
+                  }
+                  setSelectedRowKeys([entryKey]);
                 },
                 onDoubleClick: () => openDirectory(entry),
                 onContextMenu: (event) => {
@@ -1664,6 +1717,7 @@ export const FileManager = memo(FileManagerView, (previous, next) => (
   previous.active === next.active
   && previous.filesLoading === next.filesLoading
   && previous.quickCommands === next.quickCommands
+  && previous.toolbarLeading === next.toolbarLeading
   && previous.session.id === next.session.id
   && previous.session.name === next.session.name
   && previous.session.host === next.session.host
@@ -1674,6 +1728,8 @@ export const FileManager = memo(FileManagerView, (previous, next) => (
   && previous.session.currentPath === next.session.currentPath
   && previous.session.filesPath === next.session.filesPath
   && previous.session.files === next.session.files
+  && previous.session.telemetry.ip === next.session.telemetry.ip
+  && previous.session.telemetry.ipv6 === next.session.telemetry.ipv6
 ));
 
 function resolveStateAction<T>(action: SetStateAction<T>, current: T): T {

@@ -9,6 +9,14 @@ use axum::response::Json;
 
 use super::{allowed_session_set_snapshot, ApiError, ApiServerState};
 
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    let mut diff = left.len() ^ right.len();
+    for (&a, &b) in left.iter().zip(right.iter()) {
+        diff |= (a ^ b) as usize;
+    }
+    diff == 0
+}
+
 pub(super) fn verify_auth(
     headers: &HeaderMap,
     expected: &str,
@@ -17,8 +25,13 @@ pub(super) fn verify_auth(
         .get("authorization")
         .and_then(|v| v.to_str().ok())
         .unwrap_or("");
-    let token = auth.strip_prefix("Bearer ").unwrap_or("");
-    if expected.is_empty() || token != expected {
+    // 兼容 RFC 6750 大小写不敏感的 Bearer 方案，并使用常量时间比对 API Key。
+    let token = auth
+        .split_once(' ')
+        .filter(|(scheme, _)| scheme.eq_ignore_ascii_case("bearer"))
+        .map(|(_, value)| value.trim())
+        .unwrap_or("");
+    if expected.is_empty() || !constant_time_eq(token.as_bytes(), expected.as_bytes()) {
         return Err((
             StatusCode::UNAUTHORIZED,
             Json(ApiError {

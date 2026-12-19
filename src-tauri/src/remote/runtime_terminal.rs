@@ -307,16 +307,41 @@ impl RemoteRuntime {
         // 前端订阅建立前先缓存 PTY 输出，收到 start 后按原始顺序一次性放行。
         // 不执行额外命令、不拼接主机信息，也不按连接名称区分；AList、CTO
         // 以及其他会话看到的都只会是远端交互式 shell 实际发送的内容。
-        let mut output_gate = record.output_gate.lock().await;
+        let mut output_gate = record.output_gate.clone().lock_owned().await;
         if output_gate.streaming {
             return Err(AppError::InvalidInput("终端输出通道已经启动".into()));
         }
         output_gate.channel = Some(channel);
-        for output in output_gate.start() {
-            output_gate
+        let pending = output_gate.start();
+        let pending_bytes: usize = pending
+            .iter()
+            .map(|output| output.data.len().saturating_sub(1))
+            .sum();
+        // 当启动缓存超过单终端流控窗口一半时，后台持锁按序排空并立即返回 IPC，
+        // 避免前端尚未开始返回 terminal_ack 时在 1 MiB 信用额处死锁。
+        if pending_bytes > TERMINAL_IN_FLIGHT_BYTES / 2 {
+            tokio::spawn(async move {
+                for output in pending {
+                    let Some(channel) = output_gate.channel.as_ref() else {
+                        break;
+                    };
+                    if output_gate.flow.send_frame(channel, output.data).await.is_err() {
+                        break;
+                    }
+                }
+            });
+            return Ok(());
+        }
+        for output in pending {
+            if let Err(error) = output_gate
                 .flow
                 .send_frame(output_gate.channel.as_ref().unwrap(), output.data)
-                .await?;
+                .await
+            {
+                output_gate.streaming = false;
+                output_gate.channel = None;
+                return Err(error);
+            }
         }
         Ok(())
     }
