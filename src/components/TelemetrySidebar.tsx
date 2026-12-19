@@ -10,6 +10,7 @@ import {
 import { Popover, message } from "antd";
 import { forwardRef, memo, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { remoteApi } from "../api/remoteApi";
+import { subscribeAppTheme } from "../app/themeMode";
 import { writeClipboardText } from "../lib/clipboard";
 import { getErrorMessage } from "../lib/configMapping";
 import { formatElapsedSince, formatUptimeSeconds } from "../lib/duration";
@@ -263,15 +264,23 @@ const TelemetrySidebarView = forwardRef<TelemetrySidebarHandle, TelemetrySidebar
                   setNetworkPopoverOpen(open);
                 }}
                 trigger="click"
-                placement="bottom"
+                placement="bottomRight"
                 classNames={{ root: "networkInterfacesPopover" }}
                 title={(
                   <div className="networkInterfacesTitle">
-                    <span><ApiOutlined />网卡接口</span>
+                    <span>
+                      <span className="networkInterfacesTitleIcon" aria-hidden="true"><ApiOutlined /></span>
+                      网卡接口
+                    </span>
                     <span className="networkInterfacesCount">{networkInterfaces.length} 个接口</span>
                   </div>
                 )}
-                content={<NetworkInterfacesPanel interfaces={networkInterfaces} />}
+                content={(
+                  <NetworkInterfacesPanel
+                    interfaces={networkInterfaces}
+                    primaryInterfaceName={telemetry.network.interfaceName}
+                  />
+                )}
               >
                 <button
                   type="button"
@@ -401,7 +410,13 @@ function normalizedNetworkInterfaces(
   ];
 }
 
-function NetworkInterfacesPanel({ interfaces }: { interfaces: NetworkInterfaceMetric[] }) {
+function NetworkInterfacesPanel({
+  interfaces,
+  primaryInterfaceName,
+}: {
+  interfaces: NetworkInterfaceMetric[];
+  primaryInterfaceName?: string;
+}) {
   if (interfaces.length === 0) {
     return <div className="networkInterfacesEmpty">暂无网卡数据</div>;
   }
@@ -412,47 +427,70 @@ function NetworkInterfacesPanel({ interfaces }: { interfaces: NetworkInterfaceMe
     }),
     { rxBytes: 0, txBytes: 0 },
   );
+  const activeCount = interfaces.filter((item) => item.uploadKbps > 0 || item.downloadKbps > 0).length;
   return (
     <div className="networkInterfacesPanel">
       <div className="networkInterfacesSummary" title="所有网卡累计流量，网卡计数器重置后重新累计">
         <div className="networkInterfaceSummaryItem networkInterfaceSummaryUpload">
           <span className="networkInterfaceSummaryLabel">
-            <ArrowUpOutlined />
+            <span className="networkInterfaceSummaryIcon" aria-hidden="true"><ArrowUpOutlined /></span>
             上传总量
           </span>
           <strong>{formatBytes(total.txBytes)}</strong>
         </div>
         <div className="networkInterfaceSummaryItem networkInterfaceSummaryDownload">
           <span className="networkInterfaceSummaryLabel">
-            <ArrowDownOutlined />
+            <span className="networkInterfaceSummaryIcon" aria-hidden="true"><ArrowDownOutlined /></span>
             下载总量
           </span>
           <strong>{formatBytes(total.rxBytes)}</strong>
         </div>
       </div>
-      <div className="networkInterfacesListHeading">实时速率</div>
+      <div className="networkInterfacesListHeading">
+        <span>实时速率</span>
+        <span className={`networkInterfacesActiveMeta${activeCount > 0 ? " is-active" : ""}`}>
+          {activeCount > 0 ? `${activeCount} 个活跃` : "暂无流量"}
+        </span>
+      </div>
       <div className="networkInterfacesList" role="region" aria-label="网卡接口列表" tabIndex={0}>
         {interfaces.map((item) => {
           const linkSpeed = formatLinkSpeed(item.linkSpeedMbps);
+          const isPrimary = Boolean(primaryInterfaceName && item.interfaceName === primaryInterfaceName);
+          const hasTraffic = item.uploadKbps > 0 || item.downloadKbps > 0;
+          const hasTotals = (item.txBytes ?? 0) > 0 || (item.rxBytes ?? 0) > 0;
+          const rowTitle = hasTotals
+            ? `累计上传 ${formatBytes(item.txBytes ?? 0)} · 累计下载 ${formatBytes(item.rxBytes ?? 0)}`
+            : undefined;
           return (
-            <div className="networkInterfaceRow" key={item.interfaceName}>
+            <div
+              className={`networkInterfaceRow${isPrimary ? " is-primary" : ""}${hasTraffic ? " is-active" : " is-idle"}`}
+              key={item.interfaceName}
+              title={rowTitle}
+            >
               <div className="networkInterfaceHeader">
                 <span className="networkInterfaceIdentity">
-                  <ApiOutlined />
+                  <span className={`networkInterfaceDot${hasTraffic ? " is-active" : ""}`} aria-hidden="true" />
                   <span className="networkInterfaceName" title={item.interfaceName}>{item.interfaceName}</span>
+                  {isPrimary ? <span className="networkInterfacePrimaryBadge">主</span> : null}
                 </span>
                 {linkSpeed ? (
                   <span className="networkInterfaceSpeed" title="接口链路速率">
-                    <span>链路</span>{linkSpeed}
+                    {linkSpeed}
                   </span>
                 ) : null}
               </div>
               <div className="networkInterfaceMetrics">
-                <div className="networkInterfaceRate networkInterfaceUpload" title="上传速率">
+                <div
+                  className={`networkInterfaceRate networkInterfaceUpload${item.uploadKbps <= 0 ? " is-zero" : ""}`}
+                  title="上传速率"
+                >
                   <span><ArrowUpOutlined />上传</span>
                   <strong>{formatNetworkRate(item.uploadKbps)}</strong>
                 </div>
-                <div className="networkInterfaceRate networkInterfaceDownload" title="下载速率">
+                <div
+                  className={`networkInterfaceRate networkInterfaceDownload${item.downloadKbps <= 0 ? " is-zero" : ""}`}
+                  title="下载速率"
+                >
                   <span><ArrowDownOutlined />下载</span>
                   <strong>{formatNetworkRate(item.downloadKbps)}</strong>
                 </div>
@@ -562,11 +600,16 @@ const NetworkChart = forwardRef<NetworkChartHandle, {
     const canvas = canvasRef.current;
     const container = canvas?.parentElement;
     if (!canvas || !container) return;
-    const observer = new ResizeObserver(() => {
+    const redraw = () => {
       if (activeRef.current) drawNetworkHistory(canvas, uploadHistory.current, downloadHistory.current);
-    });
+    };
+    const observer = new ResizeObserver(redraw);
     observer.observe(container);
-    return () => observer.disconnect();
+    const unsubscribeTheme = subscribeAppTheme(redraw);
+    return () => {
+      observer.disconnect();
+      unsubscribeTheme();
+    };
   }, []);
 
   return (
@@ -601,54 +644,114 @@ function drawNetworkCanvas(canvas: HTMLCanvasElement, ups: number[], dws: number
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, w, h);
 
-  // 绘制横向网格参考线
-  ctx.strokeStyle = "rgba(203, 213, 225, 0.2)";
-  ctx.lineWidth = 0.5;
+  const isDark = document.documentElement.dataset.theme === "dark";
+  const padTop = 10;
+  const padBottom = 6;
+  const baselineY = h - padBottom;
+  const plotHeight = Math.max(12, baselineY - padTop);
+
+  // 绘制柔和虚线参考网格
+  ctx.save();
+  ctx.strokeStyle = isDark ? "rgba(148, 163, 184, 0.14)" : "rgba(148, 163, 184, 0.24)";
+  ctx.lineWidth = 0.75;
+  ctx.setLineDash([2, 3]);
   ctx.beginPath();
   for (let i = 1; i <= 3; i++) {
-    const y = (h / 4) * i;
-    ctx.moveTo(4, y);
-    ctx.lineTo(w - 4, y);
+    const y = Math.round(padTop + (plotHeight / 4) * i) + 0.5;
+    ctx.moveTo(6, y);
+    ctx.lineTo(w - 6, y);
   }
   ctx.stroke();
+  ctx.restore();
 
-  // 绘制贝塞尔三次曲线子过程
-  const drawBezier = (data: number[], strokeColor: string, fillGrad: CanvasGradient, shadowColor: string) => {
+  // 绘制平滑限幅曲线与渐变面积填充（杜绝下探基线畸变，末尾绘制实时光点）
+  const drawSmoothSeries = (
+    data: number[],
+    strokeColor: string,
+    fillTop: string,
+    fillMid: string,
+    glowColor: string,
+  ) => {
     const len = data.length;
     if (len < 2) return;
+    const stepX = (w - 8) / (len - 1);
     const pts = data.map((val, i) => ({
-      x: (w / (len - 1)) * i,
-      y: h - (val / max) * (h - 18) - 9
+      x: 4 + stepX * i,
+      y: baselineY - Math.min(1, Math.max(0, val / max)) * plotHeight,
     }));
 
+    const traceCurve = () => {
+      ctx.beginPath();
+      ctx.moveTo(pts[0].x, pts[0].y);
+      for (let i = 0; i < len - 1; i++) {
+        const p0 = pts[Math.max(0, i - 1)];
+        const p1 = pts[i];
+        const p2 = pts[i + 1];
+        const p3 = pts[Math.min(len - 1, i + 2)];
+        // Catmull-Rom 转三次贝塞尔并限制控制点纵坐标在 [padTop, baselineY] 内，兼顾流畅与精确
+        const cp1x = p1.x + (p2.x - p0.x) / 6;
+        const cp1y = Math.min(baselineY, Math.max(padTop, p1.y + (p2.y - p0.y) / 6));
+        const cp2x = p2.x - (p3.x - p1.x) / 6;
+        const cp2y = Math.min(baselineY, Math.max(padTop, p2.y - (p3.y - p1.y) / 6));
+        ctx.bezierCurveTo(cp1x, cp1y, cp2x, cp2y, p2.x, p2.y);
+      }
+    };
+
+    // 渐变面积填充
+    const areaGrad = ctx.createLinearGradient(0, padTop, 0, baselineY);
+    areaGrad.addColorStop(0, fillTop);
+    areaGrad.addColorStop(0.55, fillMid);
+    areaGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+
     ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(pts[0].x, pts[0].y);
-    for (let i = 0; i < len - 1; i++) {
-      const cpX = pts[i].x + (pts[i + 1].x - pts[i].x) / 2;
-      ctx.bezierCurveTo(cpX, pts[i].y, cpX, pts[i + 1].y, pts[i + 1].x, pts[i + 1].y);
-    }
+    traceCurve();
+    ctx.lineTo(pts[len - 1].x, baselineY);
+    ctx.lineTo(pts[0].x, baselineY);
+    ctx.closePath();
+    ctx.fillStyle = areaGrad;
+    ctx.fill();
+    ctx.restore();
+
+    // 清晰柔和主折线
+    ctx.save();
+    traceCurve();
     ctx.strokeStyle = strokeColor;
-    ctx.lineWidth = 1.8;
-    ctx.shadowColor = shadowColor;
-    ctx.shadowBlur = 3;
+    ctx.lineWidth = 1.65;
+    ctx.lineJoin = "round";
+    ctx.lineCap = "round";
+    ctx.shadowColor = glowColor;
+    ctx.shadowBlur = isDark ? 6 : 2;
     ctx.stroke();
     ctx.restore();
 
-    ctx.lineTo(w, h);
-    ctx.lineTo(0, h);
-    ctx.closePath();
-    ctx.fillStyle = fillGrad;
-    ctx.fill();
+    // 最新采样点光点提示
+    const last = pts[len - 1];
+    if (data[len - 1] > 0) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(last.x, last.y, 2.4, 0, Math.PI * 2);
+      ctx.fillStyle = strokeColor;
+      ctx.shadowColor = glowColor;
+      ctx.shadowBlur = 6;
+      ctx.fill();
+      ctx.restore();
+    }
   };
 
-  const upGrad = ctx.createLinearGradient(0, 8, 0, h);
-  upGrad.addColorStop(0, "rgba(16, 185, 129, 0.14)");
-  upGrad.addColorStop(1, "rgba(16, 185, 129, 0)");
-  drawBezier(ups, "#10b981", upGrad, "rgba(16, 185, 129, 0.3)");
+  // 上传：清雅青碧 Teal；下载：柔和靛蓝 Indigo（浅深双模式高质感协调配色）
+  drawSmoothSeries(
+    ups,
+    isDark ? "#2dd4bf" : "#0d9488",
+    isDark ? "rgba(45, 212, 191, 0.24)" : "rgba(13, 148, 136, 0.18)",
+    isDark ? "rgba(45, 212, 191, 0.06)" : "rgba(13, 148, 136, 0.04)",
+    isDark ? "rgba(45, 212, 191, 0.45)" : "rgba(13, 148, 136, 0.22)",
+  );
 
-  const dwGrad = ctx.createLinearGradient(0, 8, 0, h);
-  dwGrad.addColorStop(0, "rgba(59, 130, 246, 0.14)");
-  dwGrad.addColorStop(1, "rgba(59, 130, 246, 0)");
-  drawBezier(dws, "#3b82f6", dwGrad, "rgba(59, 130, 246, 0.3)");
+  drawSmoothSeries(
+    dws,
+    isDark ? "#818cf8" : "#4f46e5",
+    isDark ? "rgba(129, 140, 248, 0.26)" : "rgba(79, 70, 229, 0.18)",
+    isDark ? "rgba(129, 140, 248, 0.07)" : "rgba(79, 70, 229, 0.04)",
+    isDark ? "rgba(129, 140, 248, 0.48)" : "rgba(79, 70, 229, 0.24)",
+  );
 }

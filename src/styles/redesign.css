@@ -1,0 +1,2232 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   HelM Next 视觉升级层：晴空浅色 (Porcelain Light) + 曜石深色 (Obsidian Dark)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ─── 主题切换原子单帧冻结：瞬间禁用所有过渡动画，彻底消除半黑半白撕裂 ────── */
+:root.theme-switching,
+:root.theme-switching *,
+:root.theme-switching *::before,
+:root.theme-switching *::after {
+  transition: none !important;
+  animation-duration: 0s !important;
+}
+
+/* ─── 全局弹窗/抽屉遮罩与高不透明度容器禁掉冗余 GPU backdrop-filter ──────── */
+.ant-drawer-mask,
+.ant-modal-mask {
+  background: rgba(15, 23, 42, 0.38) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+.topBar,
+.sessionTab,
+.toolbar .ant-btn,
+.connectionSidebar,
+.telemetrySidebar,
+.appStatusBar,
+.terminalToolbar,
+.fileToolbar,
+.metric-ring-card,
+.network-chart-card,
+.ant-tooltip-inner {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-theme="dark"] .ant-drawer-mask,
+:root[data-theme="dark"] .ant-modal-mask {
+  background: rgba(4, 8, 18, 0.58) !important;
+}
+
+/* ─── 全局滚动条与基础质感 ───────────────────────────────────────────────── */
+body {
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+/* Ant Design 6 Tooltip 浅色容器背景、文字与描边补齐（与箭头保持完全一致） */
+:root:not([data-theme="dark"]) .ant-tooltip-container {
+  background: rgba(255, 255, 255, 0.98) !important;
+  color: #0f172a !important;
+  border: 1px solid rgba(15, 23, 42, 0.10);
+  box-shadow: 0 12px 28px -12px rgba(15, 23, 42, 0.22), 0 4px 10px -6px rgba(15, 23, 42, 0.08);
+}
+
+/* ─── TopBar 主题切换按钮与精工顶栏 ──────────────────────────────────────── */
+.themeToggleToolbarButton {
+  width: 28px !important;
+  height: 28px !important;
+  padding: 0 !important;
+  border-radius: 7px !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary) !important;
+  background: var(--bg-surface) !important;
+  border: 1px solid var(--border) !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.themeToggleToolbarButton:hover {
+  color: var(--accent) !important;
+  border-color: var(--accent) !important;
+  background: var(--accent-dim) !important;
+}
+
+/* ─── 空工作区欢迎台 ─────────────────────────────────────────────────────── */
+.emptyWorkspace {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  background:
+    radial-gradient(620px 260px at 50% 18%, rgba(37, 99, 235, 0.08), transparent 70%),
+    var(--bg-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+}
+
+.emptyWorkbench {
+  width: min(680px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 28px 30px;
+  border-radius: 16px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  text-align: left;
+}
+
+.emptyWorkbenchHero {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.emptyWorkbenchLogo {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 12px;
+  box-shadow: 0 10px 24px -8px rgba(37, 99, 235, 0.36);
+}
+
+.emptyWorkbenchHeading {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.emptyWorkbenchHeading h2 {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-primary);
+}
+
+.emptyWorkbenchHeading p {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.emptyWorkbenchGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.emptyActionCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.16s ease, border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.emptyActionCard:hover {
+  transform: translateY(-1px);
+  border-color: var(--accent);
+  background: var(--bg-surface);
+  box-shadow: 0 8px 20px -12px rgba(37, 99, 235, 0.35);
+}
+
+.emptyActionCard-primary {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.08), rgba(79, 70, 229, 0.06));
+  border-color: rgba(37, 99, 235, 0.24);
+}
+
+.emptyActionIcon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  background: var(--bg-surface);
+  color: var(--accent);
+  border: 1px solid var(--border);
+}
+
+.emptyActionCard-primary .emptyActionIcon {
+  background: var(--accent-grad);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.emptyActionBody {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.emptyActionBody strong {
+  font-size: 13.5px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.emptyActionBody span {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.emptyWorkbenchHints {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-light);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.emptyWorkbenchHints span::before {
+  content: "•";
+  margin-right: 6px;
+  color: var(--accent);
+}
+
+/* ─── 终端工具栏（命令提示符 + 跟随目录开关） ─────────────────────────────── */
+.terminalToolbarPrompt {
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--accent-dim);
+  flex: 0 0 auto;
+}
+
+.terminalFollowToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  flex: 0 0 auto;
+  transition: all 0.16s ease;
+}
+
+.terminalFollowToggle:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.terminalFollowToggle.is-active {
+  background: var(--accent-dim);
+  border-color: rgba(37, 99, 235, 0.28);
+  color: var(--accent);
+}
+
+/* ─── 分割条拖拽期间禁止内部面板命中事件，保证 120fps 跟手流畅 ──────────── */
+body.isResizing .splitTop,
+body.isResizing .splitBottom {
+  pointer-events: none !important;
+  user-select: none !important;
+}
+
+/* ─── 网速曲线图例指示点与曲线配色统一（青碧上传 + 靛蓝下载） ────────────── */
+.rate-upload .rate-dot {
+  background: #0d9488 !important;
+  box-shadow: 0 0 6px rgba(13, 148, 136, 0.45) !important;
+}
+
+.rate-download .rate-dot {
+  background: #4f46e5 !important;
+  box-shadow: 0 0 6px rgba(79, 70, 229, 0.45) !important;
+}
+
+:root[data-theme="dark"] .rate-upload .rate-dot {
+  background: #2dd4bf !important;
+  box-shadow: 0 0 7px rgba(45, 212, 191, 0.55) !important;
+}
+
+:root[data-theme="dark"] .rate-download .rate-dot {
+  background: #818cf8 !important;
+  box-shadow: 0 0 7px rgba(129, 140, 248, 0.55) !important;
+}
+
+/* ─── 文件管理器工具栏：精工美化 + 可点击面包屑 + 批量操作条 ───────────────── */
+.fileToolbar {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px !important;
+  height: 38px !important;
+  min-height: 38px !important;
+  padding: 0 10px !important;
+}
+
+.fileToolbarLeadingGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.fileToolbar .ant-btn-sm,
+.fileToolbar .fileCommandDropdownButton {
+  width: 26px !important;
+  height: 26px !important;
+  border-radius: 7px !important;
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: center;
+}
+
+.fileToolbar .ant-input-affix-wrapper {
+  height: 26px !important;
+  border-radius: 7px !important;
+}
+
+.fileToolbarDivider {
+  display: inline-block;
+  width: 1px;
+  height: 14px;
+  margin: 0 2px;
+  background: var(--border-strong);
+  opacity: 0.6;
+}
+
+.fileBreadcrumbBar {
+  flex: 1 1 220px;
+  min-width: 120px;
+  height: 26px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0 4px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--bg-raised);
+  transition: border-color 0.16s ease, background-color 0.16s ease;
+  overflow: hidden;
+}
+
+.fileBreadcrumbBar:hover:not(.is-disabled) {
+  border-color: var(--border-strong);
+  background: var(--bg-surface);
+}
+
+.fileBreadcrumbBar.is-editing {
+  padding: 0;
+  border-color: transparent;
+  background: transparent;
+}
+
+.fileBreadcrumbBar.is-disabled {
+  opacity: 0.55;
+}
+
+.fileBreadcrumbInput {
+  height: 26px !important;
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-size: 12px !important;
+}
+
+.fileBreadcrumbTrail {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.fileBreadcrumbTrail::-webkit-scrollbar {
+  display: none;
+}
+
+.fileBreadcrumbSegment {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: 0 0 auto;
+}
+
+.fileBreadcrumbSep {
+  color: var(--text-muted);
+  font-size: 11px;
+  user-select: none;
+}
+
+.fileBreadcrumbNode {
+  border: 0;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 5px;
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.fileBreadcrumbNode:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.fileBreadcrumbNode.is-current {
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
+.fileBreadcrumbEditButton {
+  width: 20px;
+  height: 20px;
+  flex: 0 0 20px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  cursor: pointer;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.fileBreadcrumbEditButton:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--accent);
+}
+
+.fileBulkActionBar {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 30;
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  padding: 6px 10px 6px 14px;
+  border-radius: 11px;
+  border: 1px solid var(--border-strong);
+  background: var(--bg-surface);
+  box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(10px);
+}
+
+.fileBulkCount {
+  font-size: 12px;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.fileBulkCount strong {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.fileBulkButtons {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.fileBulkButtons .ant-btn {
+  transition: transform 0.08s ease, background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease !important;
+}
+
+.fileBulkButtons .ant-btn:active {
+  transform: scale(0.95) !important;
+}
+
+.fileBulkButtons .fileBulkCopySuccess.ant-btn {
+  color: var(--success) !important;
+  border-color: rgba(16, 185, 129, 0.42) !important;
+  background: var(--success-soft) !important;
+}
+
+/* 文件表格复选框 0ms 即时响应，消除勾选过渡延迟 */
+.fileTableSurface .ant-checkbox-wrapper,
+.fileTableSurface .ant-checkbox,
+.fileTableSurface .ant-checkbox-inner,
+.fileTableSurface .ant-checkbox-inner::after {
+  transition: none !important;
+  animation: none !important;
+}
+
+/* ─── 文件删除确认弹窗深度美化 ─────────────────────────────────────────────── */
+.fileDeleteConfirmModal .ant-modal-container,
+.fileDeleteConfirmModal .ant-modal-content {
+  padding: 0 !important;
+  overflow: hidden;
+  border-radius: 16px !important;
+  border: 1px solid var(--border-strong) !important;
+  background: var(--bg-surface) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+.fileDeleteConfirmModal .ant-modal-body {
+  padding: 0 !important;
+}
+
+.fileDeleteConfirmModal .ant-modal-confirm-body-wrapper {
+  display: flex;
+  flex-direction: column;
+}
+
+.fileDeleteConfirmModal .ant-modal-confirm-body {
+  display: block !important;
+  margin: 0 !important;
+  padding: 20px 22px 16px !important;
+}
+
+.fileDeleteConfirmModal .ant-modal-confirm-paragraph {
+  max-width: 100% !important;
+  gap: 0 !important;
+}
+
+.fileDeleteConfirmModal .ant-modal-confirm-content {
+  margin-top: 0 !important;
+  width: 100%;
+}
+
+.fileDeleteConfirmShell {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.fileDeleteConfirmHeader {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fileDeleteConfirmIcon {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 12px;
+  display: grid;
+  place-items: center;
+  font-size: 19px;
+  color: #ffffff;
+  background: linear-gradient(135deg, #f43f5e 0%, #dc2626 100%);
+  box-shadow: 0 10px 20px -10px rgba(220, 38, 38, 0.72);
+}
+
+.fileDeleteConfirmHeading {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fileDeleteConfirmHeading strong {
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.3;
+}
+
+.fileDeleteConfirmHeading span {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.fileDeleteConfirmModal .deleteConfirmList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+}
+
+.deleteConfirmRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-light);
+}
+
+.deleteConfirmRowIcon {
+  display: inline-flex;
+  align-items: center;
+  font-size: 14px;
+  flex: 0 0 auto;
+}
+
+.deleteConfirmRowName {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.deleteConfirmRowTag {
+  flex: 0 0 auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  background: var(--bg-overlay);
+  color: var(--text-secondary);
+}
+
+.deleteConfirmRowTag.is-directory {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+.fileDeleteConfirmModal .ant-modal-confirm-btns {
+  margin: 0 !important;
+  padding: 12px 22px 16px !important;
+  border-top: 1px solid var(--border-light);
+  background: var(--bg-raised);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.fileDeleteConfirmModal .ant-modal-confirm-btns .ant-btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 8px;
+  font-weight: 600;
+}
+
+:root[data-theme="dark"] .fileDeleteConfirmModal .ant-modal-container,
+:root[data-theme="dark"] .fileDeleteConfirmModal .ant-modal-content {
+  background: #0f1626 !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+
+:root[data-theme="dark"] .fileDeleteConfirmModal .deleteConfirmList {
+  background: #0b111d !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+:root[data-theme="dark"] .deleteConfirmRow {
+  background: #141d30 !important;
+  border-color: rgba(148, 163, 184, 0.1) !important;
+}
+
+:root[data-theme="dark"] .deleteConfirmRowTag.is-directory {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fbbf24;
+}
+
+:root[data-theme="dark"] .fileDeleteConfirmModal .ant-modal-confirm-btns {
+  background: #131c2e !important;
+  border-top-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+:root[data-theme="dark"] .fileBulkActionBar {
+  background: rgba(18, 26, 43, 0.95) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  box-shadow: 0 16px 36px -12px rgba(0, 0, 0, 0.72) !important;
+}
+
+/* ─── 传输中心筛选胶囊栏 ─────────────────────────────────────────────────── */
+.transferDrawerBody {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 100%;
+}
+
+.transferFilterBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border-light);
+}
+
+.transferFilterPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.transferFilterPill:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.transferFilterPill em {
+  font-style: normal;
+  font-size: 11px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-overlay);
+  color: var(--text-muted);
+}
+
+.transferFilterPill.is-active {
+  background: var(--accent-dim);
+  border-color: rgba(37, 99, 235, 0.35);
+  color: var(--accent);
+  font-weight: 650;
+}
+
+.transferFilterPill.is-active em {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.transferFilterPill.is-danger em {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.filePermText {
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+/* ─── 常用命令停靠栏（从目录树右侧 / SFTP 表格左侧滑出）深度美化 ──────────── */
+@keyframes quickDockReveal {
+  from {
+    opacity: 0.55;
+    transform: translateX(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.quickCommandDock {
+  border-left: 0 !important;
+  border-right: 0 !important;
+  background: var(--bg-raised) !important;
+  animation: quickDockReveal 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.quickCommandDockHeader {
+  flex: 0 0 42px !important;
+  height: 42px !important;
+  padding: 0 10px 0 12px !important;
+  background: var(--bg-surface) !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+.quickCommandDockIcon {
+  width: 24px !important;
+  height: 24px !important;
+  flex: 0 0 24px !important;
+  border-radius: 7px !important;
+  font-size: 12px !important;
+  background: var(--accent-dim) !important;
+  color: var(--accent) !important;
+  box-shadow: none !important;
+}
+
+.quickCommandDockCopy {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 6px !important;
+}
+
+.quickCommandDockCopy strong {
+  font-size: 12.5px !important;
+  font-weight: 700 !important;
+  color: var(--text-primary) !important;
+}
+
+.quickCommandDockCount {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 17px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--bg-overlay);
+  color: var(--text-muted);
+  font-size: 10.5px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.quickCommandDockControls {
+  gap: 5px !important;
+}
+
+.quickCommandSearchButton,
+.quickCommandCreateButton {
+  width: 26px !important;
+  height: 26px !important;
+  flex: 0 0 26px !important;
+  border-radius: 7px !important;
+  font-size: 12px !important;
+}
+
+.quickCommandCreateButton {
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  box-shadow: 0 4px 10px -4px rgba(37, 99, 235, 0.65) !important;
+}
+
+.quickCommandCreateButton:hover {
+  background: var(--accent-hover) !important;
+}
+
+.quickCommandDockBody {
+  padding: 6px 8px 8px !important;
+}
+
+.quickCommandCardList {
+  gap: 6px !important;
+  padding: 2px !important;
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
+}
+
+.quickCommandCardList::-webkit-scrollbar,
+.quickCommandCardList:hover::-webkit-scrollbar,
+.quickCommandCardList:focus::-webkit-scrollbar,
+.quickCommandCardList:focus-within::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.quickCommandCard {
+  min-height: 54px !important;
+  flex: 0 0 auto !important;
+  padding: 8px 8px 8px 10px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--border) !important;
+  background: var(--bg-surface) !important;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04) !important;
+}
+
+.quickCommandCard:hover,
+.quickCommandCard:focus-within {
+  transform: none !important;
+  border-color: rgba(37, 99, 235, 0.4) !important;
+  background: var(--bg-surface) !important;
+  box-shadow: 0 6px 16px -10px rgba(37, 99, 235, 0.35) !important;
+}
+
+.quickCommandCardMain {
+  grid-template-columns: 28px minmax(0, 1fr) !important;
+  gap: 9px !important;
+}
+
+.quickCommandCardIcon {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 8px !important;
+  font-size: 13px !important;
+  background: var(--accent-dim) !important;
+  border: 1px solid rgba(37, 99, 235, 0.14) !important;
+  color: var(--accent) !important;
+}
+
+.quickCommandCardCopy {
+  gap: 4px !important;
+}
+
+.quickCommandCardNameLine strong {
+  font-size: 12.5px !important;
+  font-weight: 650 !important;
+  color: var(--text-primary) !important;
+}
+
+.quickCommandCardCopy code {
+  display: inline-block;
+  max-width: 100%;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: var(--code-bg);
+  border: 1px solid var(--code-border);
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace !important;
+  font-size: 11px !important;
+  color: var(--text-secondary) !important;
+}
+
+.quickCommandRunButton {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 7px !important;
+  background: var(--accent-dim) !important;
+  color: var(--accent) !important;
+  border: 1px solid rgba(37, 99, 235, 0.22) !important;
+  box-shadow: none !important;
+  font-size: 12px !important;
+}
+
+.quickCommandRunButton:hover {
+  background: var(--accent) !important;
+  color: #ffffff !important;
+  border-color: var(--accent) !important;
+  transform: none !important;
+}
+
+.quickCommandMoreButton {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 7px !important;
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: var(--text-muted) !important;
+}
+
+.quickCommandMoreButton:hover {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   曜石深色 Obsidian Dark 精雕美学体系（四层高对比度暗色 + 霓虹微光 + 玻璃高光）
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+:root[data-theme="dark"] ::-webkit-scrollbar-track,
+:root[data-theme="dark"] ::-webkit-scrollbar-corner {
+  background: transparent !important;
+}
+
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb,
+:root[data-theme="dark"] .pathTreeList::-webkit-scrollbar-thumb {
+  background: var(--scrollbar-thumb) !important;
+}
+
+:root[data-theme="dark"] ::-webkit-scrollbar-thumb:hover,
+:root[data-theme="dark"] .pathTreeList::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover) !important;
+}
+
+:root[data-theme="dark"] .connectionSearchInput .ant-input-prefix,
+:root[data-theme="dark"] .fileToolbar .ant-input-prefix,
+:root[data-theme="dark"] .connectionSearchInput .ant-input-clear-icon,
+:root[data-theme="dark"] .fileToolbar .ant-input-clear-icon {
+  color: var(--text-muted) !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .fileApiButton-starting.ant-btn {
+  background: rgba(59, 130, 246, 0.16) !important;
+  border-color: rgba(59, 130, 246, 0.35) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .appShell,
+:root[data-theme="dark"] .workspace {
+  background: var(--bg-base) !important;
+}
+
+/* ─── TopBar 精工曜石顶栏 ────────────────────────────────────────────────── */
+:root[data-theme="dark"] .topBar {
+  background: linear-gradient(180deg, #101726 0%, #0c121e 100%) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.13) !important;
+  box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35), 0 6px 20px -14px rgba(0, 0, 0, 0.7) !important;
+}
+
+:root[data-theme="dark"] .brand,
+:root[data-theme="dark"] .topBarRight,
+:root[data-theme="dark"] .toolbar,
+:root[data-theme="dark"] .mainWindowControls {
+  background: transparent !important;
+  border-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+:root[data-theme="dark"] .toolbar .ant-badge sup {
+  box-shadow: 0 4px 10px -3px rgba(239, 68, 68, 0.55), 0 0 0 2px #0f1523 !important;
+}
+
+:root[data-theme="dark"] .brandMark {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .brandMark > span:last-child {
+  background: linear-gradient(135deg, #f8fafc 0%, #93c5fd 55%, #a5b4fc 100%) !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  -webkit-text-fill-color: transparent !important;
+}
+
+:root[data-theme="dark"] .brandIcon {
+  filter: drop-shadow(0 4px 12px rgba(59, 130, 246, 0.42)) !important;
+}
+
+:root[data-theme="dark"] .sessionTabs {
+  background: rgba(9, 13, 22, 0.42) !important;
+}
+
+:root[data-theme="dark"] .sessionTabs::after {
+  background: linear-gradient(270deg, rgba(14, 20, 33, 0.96), rgba(14, 20, 33, 0)) !important;
+}
+
+:root[data-theme="dark"] .brand .ant-btn,
+:root[data-theme="dark"] .toolbar .ant-btn,
+:root[data-theme="dark"] .themeToggleToolbarButton,
+:root[data-theme="dark"] .sessionTabsScrollButton.ant-btn,
+:root[data-theme="dark"] .transferToolbarButton {
+  background: rgba(27, 38, 61, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #cbd5e1 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+
+:root[data-theme="dark"] .themeToggleToolbarButton {
+  color: #fbbf24 !important;
+}
+
+:root[data-theme="dark"] .brand .ant-btn:hover,
+:root[data-theme="dark"] .brand .ant-btn:focus-visible,
+:root[data-theme="dark"] .toolbar .ant-btn:hover,
+:root[data-theme="dark"] .themeToggleToolbarButton:hover,
+:root[data-theme="dark"] .sessionTabsScrollButton.ant-btn:not(:disabled):hover,
+:root[data-theme="dark"] .transferToolbarButton:hover {
+  background: #22304d !important;
+  border-color: rgba(96, 165, 250, 0.5) !important;
+  color: #f8fafc !important;
+  box-shadow: 0 4px 12px -4px rgba(59, 130, 246, 0.4) !important;
+}
+
+:root[data-theme="dark"] .toolbar .transferToolbarButton-active {
+  background: rgba(59, 130, 246, 0.22) !important;
+  border-color: rgba(96, 165, 250, 0.52) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .sessionTab {
+  background: rgba(20, 28, 46, 0.65) !important;
+  border: 1px solid rgba(148, 163, 184, 0.11) !important;
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .sessionTab:hover {
+  background: rgba(27, 38, 61, 0.92) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .sessionTab-active,
+:root[data-theme="dark"] .sessionTab-active:hover {
+  background: linear-gradient(180deg, #1b2844 0%, #141e35 100%) !important;
+  border-color: rgba(59, 130, 246, 0.45) !important;
+  color: #f8fafc !important;
+  box-shadow:
+    inset 0 2px 0 #3b82f6,
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 6px 16px -6px rgba(0, 0, 0, 0.65) !important;
+}
+
+:root[data-theme="dark"] .sessionTabName,
+:root[data-theme="dark"] .sessionTabButton {
+  color: inherit !important;
+}
+
+:root[data-theme="dark"] .sessionTabClose {
+  color: #64748b !important;
+}
+
+:root[data-theme="dark"] .sessionTabClose:hover,
+:root[data-theme="dark"] .sessionTabClose:focus-visible {
+  background: rgba(239, 68, 68, 0.22) !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme="dark"] .mainWindowControl {
+  background: rgba(27, 38, 61, 0.55) !important;
+  border-color: rgba(148, 163, 184, 0.13) !important;
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .mainWindowControl:hover,
+:root[data-theme="dark"] .mainWindowControl:focus-visible {
+  background: #243250 !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .mainWindowControl.close {
+  background: rgba(239, 68, 68, 0.10) !important;
+  border-color: rgba(239, 68, 68, 0.22) !important;
+  color: #f87171 !important;
+}
+
+:root[data-theme="dark"] .mainWindowControl.close:hover,
+:root[data-theme="dark"] .mainWindowControl.close:focus-visible {
+  background: #dc2626 !important;
+  border-color: #dc2626 !important;
+  color: #ffffff !important;
+}
+
+/* ─── 三栏容器与微玻璃高光描边 ───────────────────────────────────────────── */
+:root[data-theme="dark"] .connectionSidebar,
+:root[data-theme="dark"] .mainSurface,
+:root[data-theme="dark"] .telemetrySidebar {
+  background: var(--bg-surface) !important;
+  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.045),
+    0 12px 28px -12px rgba(0, 0, 0, 0.65) !important;
+}
+
+/* ─── ConnectionSidebar 左侧连接栏 ───────────────────────────────────────── */
+:root[data-theme="dark"] .connectionSidebarHeader {
+  background: linear-gradient(180deg, #141d30 0%, #11192a 100%) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.11) !important;
+}
+
+:root[data-theme="dark"] .connectionSidebarHeader strong {
+  color: #f1f5f9 !important;
+  letter-spacing: 0.01em;
+}
+
+:root[data-theme="dark"] .connectionSearchInput,
+:root[data-theme="dark"] .connectionSearchInput.ant-input-affix-wrapper {
+  background: #0a0f1b !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: var(--text-primary) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+}
+
+:root[data-theme="dark"] .connectionSearchInput:hover,
+:root[data-theme="dark"] .connectionSearchInput.ant-input-affix-wrapper-focused {
+  background: #0c1221 !important;
+  border-color: rgba(59, 130, 246, 0.6) !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16) !important;
+}
+
+:root[data-theme="dark"] .connectionSearchInput input {
+  background: transparent !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .connectionSidebarHeader .ant-btn {
+  background: linear-gradient(180deg, #1d2942 0%, #172136 100%) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .connectionSidebarHeader .ant-btn:hover {
+  background: rgba(59, 130, 246, 0.22) !important;
+  border-color: rgba(96, 165, 250, 0.58) !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .connectionSectionHeader {
+  color: #8b9bb4 !important;
+}
+
+:root[data-theme="dark"] .connectionSectionHeader:hover {
+  background: rgba(148, 163, 184, 0.08) !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .connectionSectionHeader em {
+  background: rgba(148, 163, 184, 0.12) !important;
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .connectionItem {
+  position: relative;
+  background: rgba(20, 28, 46, 0.58) !important;
+  border: 1px solid rgba(148, 163, 184, 0.09) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03) !important;
+}
+
+:root[data-theme="dark"] .connectionItem:hover,
+:root[data-theme="dark"] .connectionItem:focus-visible {
+  background: rgba(27, 38, 61, 0.85) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  box-shadow: 0 6px 16px -10px rgba(0, 0, 0, 0.65) !important;
+}
+
+:root[data-theme="dark"] .connectionItem-active {
+  background: linear-gradient(90deg, rgba(59, 130, 246, 0.18) 0%, rgba(30, 41, 68, 0.82) 100%) !important;
+  border-color: rgba(59, 130, 246, 0.45) !important;
+  box-shadow:
+    inset 3px 0 0 #3b82f6,
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 8px 18px -12px rgba(37, 99, 235, 0.45) !important;
+}
+
+:root[data-theme="dark"] .connectionItem .sessionCardIconWrapper,
+:root[data-theme="dark"] .connectionItem-connecting .sessionCardIconWrapper {
+  background: linear-gradient(180deg, #1d2a44 0%, #162035 100%) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+  color: #60a5fa !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06) !important;
+}
+
+:root[data-theme="dark"] .connectionItem-connected .sessionCardIconWrapper {
+  background: linear-gradient(180deg, rgba(16, 185, 129, 0.18) 0%, rgba(16, 185, 129, 0.09) 100%) !important;
+  border-color: rgba(16, 185, 129, 0.36) !important;
+  color: #34d399 !important;
+}
+
+:root[data-theme="dark"] .connectionItemText strong {
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .connectionItemText span {
+  color: #7c8da6 !important;
+}
+
+:root[data-theme="dark"] .connectionItemActions .ant-btn {
+  background: rgba(15, 22, 36, 0.88) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .connectionItemActions .ant-btn:hover,
+:root[data-theme="dark"] .connectionFavoriteButton-active.ant-btn {
+  background: rgba(59, 130, 246, 0.22) !important;
+  border-color: rgba(96, 165, 250, 0.55) !important;
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .emptyWorkspace {
+  background:
+    radial-gradient(640px 280px at 50% 16%, rgba(59, 130, 246, 0.14), transparent 70%),
+    radial-gradient(480px 240px at 80% 85%, rgba(99, 102, 241, 0.10), transparent 70%),
+    #0f1523 !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .emptyWorkbench {
+  background: rgba(20, 28, 46, 0.88) !important;
+  border-color: rgba(148, 163, 184, 0.15) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06), var(--shadow-lg) !important;
+}
+
+:root[data-theme="dark"] .emptyActionCard {
+  background: rgba(15, 21, 35, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.13) !important;
+}
+
+:root[data-theme="dark"] .emptyActionCard:hover {
+  background: rgba(27, 38, 61, 0.9) !important;
+  border-color: rgba(96, 165, 250, 0.5) !important;
+}
+
+:root[data-theme="dark"] .emptyActionCard-primary {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.20), rgba(99, 102, 241, 0.14)) !important;
+  border-color: rgba(59, 130, 246, 0.42) !important;
+}
+
+:root[data-theme="dark"] .splitDivider,
+:root[data-theme="dark"] .quickCommandDockResizer {
+  background: #090d16 !important;
+}
+
+:root[data-theme="dark"] .splitDivider:hover,
+:root[data-theme="dark"] .quickCommandDockResizer:hover {
+  background: rgba(59, 130, 246, 0.45) !important;
+}
+
+/* ─── TerminalPanel 深空终端 ─────────────────────────────────────────────── */
+:root[data-theme="dark"] .terminalPanel,
+:root[data-theme="dark"] .terminalOutput {
+  background: var(--term-bg) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+  border-bottom-color: rgba(148, 163, 184, 0.11) !important;
+}
+
+:root[data-theme="dark"] .terminalToolbar {
+  background: linear-gradient(180deg, #131b2c 0%, #101726 100%) !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.11) !important;
+}
+
+:root[data-theme="dark"] .terminalToolbarPrompt {
+  background: rgba(59, 130, 246, 0.16) !important;
+  color: #60a5fa !important;
+  border: 1px solid rgba(59, 130, 246, 0.24);
+}
+
+:root[data-theme="dark"] .terminalToolbarInput {
+  background: #090e18 !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #93c5fd !important;
+  caret-color: #60a5fa !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.35) !important;
+}
+
+:root[data-theme="dark"] .terminalToolbarInput:hover {
+  border-color: rgba(96, 165, 250, 0.4) !important;
+}
+
+:root[data-theme="dark"] .terminalToolbarInput:focus {
+  background: #0b111e !important;
+  border-color: #3b82f6 !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.2) !important;
+}
+
+:root[data-theme="dark"] .terminalToolbarInput:disabled {
+  background: rgba(15, 23, 42, 0.5) !important;
+  color: var(--text-muted) !important;
+}
+
+:root[data-theme="dark"] .terminalFollowToggle {
+  background: rgba(27, 38, 61, 0.65) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .terminalFollowToggle.is-active {
+  background: rgba(59, 130, 246, 0.16) !important;
+  border-color: rgba(59, 130, 246, 0.38) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .terminalConnectionNotice {
+  background: rgba(69, 26, 3, 0.92) !important;
+  border-color: rgba(245, 158, 11, 0.45) !important;
+  color: #fcd34d !important;
+}
+
+:root[data-theme="dark"] .terminalConnectionNotice-failed,
+:root[data-theme="dark"] .terminalConnectionNotice-disconnected {
+  background: rgba(69, 10, 10, 0.92) !important;
+  border-color: rgba(239, 68, 68, 0.45) !important;
+  color: #fca5a5 !important;
+}
+
+/* ─── FileManager / DirectoryTree / 语义彩标 / QuickCommandDock ──────────── */
+:root[data-theme="dark"] .filePanel,
+:root[data-theme="dark"] .fileTableSurface {
+  --file-table-scrollbar-track: #0c1220;
+  --file-table-scrollbar-thumb: rgba(148, 163, 184, 0.28);
+  background: #0f1523 !important;
+  border-top-color: rgba(148, 163, 184, 0.11) !important;
+}
+
+:root[data-theme="dark"] .fileTopArea,
+:root[data-theme="dark"] .fileToolbar {
+  background: linear-gradient(180deg, #141d30 0%, #11192a 100%) !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.11) !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .ant-input-affix-wrapper {
+  background: #0a0f1b !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: var(--text-primary) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3) !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .ant-input-affix-wrapper:hover,
+:root[data-theme="dark"] .fileToolbar .ant-input-affix-wrapper-focused {
+  background: #0c1221 !important;
+  border-color: rgba(59, 130, 246, 0.6) !important;
+  box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16) !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .ant-input-affix-wrapper input {
+  background: transparent !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .ant-btn-sm {
+  background: rgba(27, 38, 61, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #cbd5e1 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .ant-btn-sm:hover:not(:disabled) {
+  background: #233252 !important;
+  border-color: rgba(96, 165, 250, 0.55) !important;
+  color: #f8fafc !important;
+  box-shadow: 0 4px 10px -4px rgba(59, 130, 246, 0.4) !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .ant-btn-sm:disabled {
+  background: rgba(20, 28, 46, 0.45) !important;
+  border-color: rgba(148, 163, 184, 0.09) !important;
+  color: #475569 !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .fileCommandDropdownButton {
+  background: rgba(59, 130, 246, 0.16) !important;
+  border-color: rgba(59, 130, 246, 0.34) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .fileToolbar .fileCommandDropdownButton:hover,
+:root[data-theme="dark"] .fileToolbar .fileCommandDropdownButton-active {
+  background: rgba(59, 130, 246, 0.28) !important;
+  border-color: rgba(96, 165, 250, 0.65) !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .fileBreadcrumbBar {
+  background: #0a0f1b !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.3) !important;
+}
+
+:root[data-theme="dark"] .fileBreadcrumbBar:hover:not(.is-disabled) {
+  background: #0d1424 !important;
+  border-color: rgba(148, 163, 184, 0.28) !important;
+}
+
+:root[data-theme="dark"] .pathTree {
+  background: #0d1320 !important;
+  border-right: 1px solid rgba(148, 163, 184, 0.10) !important;
+}
+
+:root[data-theme="dark"] .pathTreeRoot {
+  background: #131b2c !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.10) !important;
+  color: #e2e8f0 !important;
+}
+
+:root[data-theme="dark"] .pathTreeRoot:hover,
+:root[data-theme="dark"] .pathTreeRoot-selected {
+  background: rgba(59, 130, 246, 0.16) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .fileTableSurface .ant-table,
+:root[data-theme="dark"] .fileTableSurface .ant-table-container,
+:root[data-theme="dark"] .fileTableSurface .ant-table-tbody-virtual-holder {
+  background: #0f1523 !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .fileTableSurface .ant-table-thead > tr > th,
+:root[data-theme="dark"] .fileTableSurface .ant-table-header,
+:root[data-theme="dark"] .ant-table-thead > tr > th {
+  background: #131b2c !important;
+  color: #8b9bb4 !important;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12) !important;
+}
+
+:root[data-theme="dark"] .fileTableSurface .ant-table-tbody > tr > td,
+:root[data-theme="dark"] .fileTableSurface .ant-table-cell {
+  border-bottom-color: rgba(148, 163, 184, 0.065) !important;
+  color: #9aa7bd;
+}
+
+:root[data-theme="dark"] .fileTableSurface .ant-table-tbody > tr:hover > td,
+:root[data-theme="dark"] .fileTableSurface .ant-table-tbody-virtual .ant-table-row:hover > .ant-table-cell {
+  background: rgba(59, 130, 246, 0.08) !important;
+}
+
+:root[data-theme="dark"] .fileTableSurface .ant-table-row-selected > .ant-table-cell {
+  background: rgba(59, 130, 246, 0.15) !important;
+}
+
+:root[data-theme="dark"] .fileTableSurface .fileNameText {
+  color: #eef2f9;
+}
+
+/* 暗色模式语义化文件类型微光胶囊（保留色彩识别力） */
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge {
+  background: rgba(148, 163, 184, 0.12);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-directory {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.30);
+  color: #fbbf24;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-script,
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-binary {
+  background: rgba(59, 130, 246, 0.16);
+  border-color: rgba(59, 130, 246, 0.32);
+  color: #93c5fd;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-document,
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-text {
+  background: rgba(34, 211, 238, 0.13);
+  border-color: rgba(34, 211, 238, 0.28);
+  color: #67e8f9;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-env,
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-config {
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(16, 185, 129, 0.30);
+  color: #6ee7b7;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-archive {
+  background: rgba(168, 85, 247, 0.16);
+  border-color: rgba(168, 85, 247, 0.32);
+  color: #d8b4fe;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-data,
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-database {
+  background: rgba(139, 92, 246, 0.16);
+  border-color: rgba(139, 92, 246, 0.32);
+  color: #c4b5fd;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-media {
+  background: rgba(236, 72, 153, 0.15);
+  border-color: rgba(236, 72, 153, 0.30);
+  color: #f9a8d4;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-cert {
+  background: rgba(234, 179, 8, 0.15);
+  border-color: rgba(234, 179, 8, 0.30);
+  color: #fde047;
+}
+:root[data-theme="dark"] .fileTableSurface .fileTypeBadge-symlink {
+  background: rgba(20, 184, 166, 0.15);
+  border-color: rgba(20, 184, 166, 0.30);
+  color: #5eead4;
+}
+
+:root[data-theme="dark"] .fileTableRow-focused,
+:root[data-theme="dark"] .fileTableRow-focused > td {
+  background: rgba(59, 130, 246, 0.18) !important;
+}
+
+:root[data-theme="dark"] .fileBulkActionBar {
+  background: rgba(20, 28, 46, 0.94) !important;
+  border-color: rgba(96, 165, 250, 0.36) !important;
+  box-shadow: 0 18px 38px -10px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08) !important;
+}
+
+:root[data-theme="dark"] .fileDropOverlay {
+  background: rgba(11, 16, 27, 0.92) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-hover) !important;
+}
+
+:root[data-theme="dark"] .deleteConfirmList {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .quickCommandDock {
+  background: #101726 !important;
+  border-left: 0 !important;
+}
+
+:root[data-theme="dark"] .quickCommandDockResizer {
+  background: #0c121e !important;
+  border-left-color: rgba(148, 163, 184, 0.12) !important;
+  border-right-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+:root[data-theme="dark"] .quickCommandDockHeader {
+  background: #141d30 !important;
+  border-bottom-color: rgba(148, 163, 184, 0.11) !important;
+}
+
+:root[data-theme="dark"] .quickCommandDockCopy strong,
+:root[data-theme="dark"] .quickCommandCardNameLine strong {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .quickCommandCard,
+:root[data-theme="dark"] .quickCommandDock .quickCommandEmpty {
+  background: #141d30 !important;
+  border: 1px solid rgba(148, 163, 184, 0.11) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+:root[data-theme="dark"] .quickCommandCard:hover,
+:root[data-theme="dark"] .quickCommandCard:focus-within {
+  border-color: rgba(59, 130, 246, 0.48) !important;
+  background: #19253d !important;
+}
+
+:root[data-theme="dark"] .quickCommandCardIcon {
+  background: rgba(59, 130, 246, 0.16) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .quickCommandCardCopy code {
+  background: #0a0f1b !important;
+  color: #cbd5e1 !important;
+  border-color: var(--code-border) !important;
+}
+
+:root[data-theme="dark"] .quickCommandSearch,
+:root[data-theme="dark"] .quickCommandSearchButton {
+  background: #1b263d !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .quickCommandCreateButton {
+  background: #2563eb !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .quickCommandCreateButton:hover {
+  background: #3b82f6 !important;
+}
+
+:root[data-theme="dark"] .quickCommandSearch input {
+  color: var(--text-primary) !important;
+}
+
+/* ─── TelemetrySidebar 右侧监控舱（深空玻璃高光 + 霓虹环形指标） ────────── */
+:root[data-theme="dark"] .telemetrySidebar {
+  --ring-track-color: rgba(148, 163, 184, 0.13);
+  background: #0f1523 !important;
+}
+
+:root[data-theme="dark"] .telemetrySidebar .resourcePanel,
+:root[data-theme="dark"] .telemetrySidebar .sidebarSection,
+:root[data-theme="dark"] .resourcePanel,
+:root[data-theme="dark"] .sidebarSection,
+:root[data-theme="dark"] .connectionInfoSection {
+  background: linear-gradient(180deg, #131c2e 0%, #101726 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05) !important;
+}
+
+:root[data-theme="dark"] .sectionTitle {
+  color: #f1f5f9 !important;
+}
+
+:root[data-theme="dark"] .metric-ring-card {
+  background: linear-gradient(180deg, #101727 0%, #0c121f 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.13) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.055),
+    0 8px 18px -12px rgba(0, 0, 0, 0.65) !important;
+}
+
+:root[data-theme="dark"] .metric-ring-card:hover {
+  border-color: rgba(96, 165, 250, 0.36) !important;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 12px 24px -10px rgba(37, 99, 235, 0.28) !important;
+}
+
+:root[data-theme="dark"] .metric-ring-green {
+  --ring-track-color: rgba(16, 185, 129, 0.16);
+  --ring-glow-green: rgba(16, 185, 129, 0.55);
+}
+:root[data-theme="dark"] .metric-ring-purple {
+  --ring-track-color: rgba(167, 139, 250, 0.16);
+  --ring-glow-purple: rgba(167, 139, 250, 0.55);
+}
+:root[data-theme="dark"] .metric-ring-cyan {
+  --ring-track-color: rgba(34, 211, 238, 0.16);
+  --ring-glow-cyan: rgba(34, 211, 238, 0.55);
+}
+:root[data-theme="dark"] .metric-ring-blue {
+  --ring-track-color: rgba(96, 165, 250, 0.16);
+  --ring-glow-blue: rgba(96, 165, 250, 0.55);
+}
+
+:root[data-theme="dark"] .network-chart-card {
+  background: linear-gradient(180deg, #101727 0%, #0c121f 100%) !important;
+  border: 1px solid rgba(148, 163, 184, 0.13) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.055) !important;
+}
+
+:root[data-theme="dark"] .network-chart-container {
+  background: #080d17 !important;
+  border: 1px solid rgba(148, 163, 184, 0.11) !important;
+  border-radius: 8px;
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.45);
+}
+
+:root[data-theme="dark"] .connectionInfoList {
+  background: #0c121f !important;
+  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+:root[data-theme="dark"] .connectionInfoItem {
+  border-bottom-color: rgba(148, 163, 184, 0.07) !important;
+}
+
+:root[data-theme="dark"] .connection-node-dot {
+  background: #1e293b !important;
+  border-color: rgba(96, 165, 250, 0.45) !important;
+}
+
+:root[data-theme="dark"] .metric-ring-percent,
+:root[data-theme="dark"] .network-chart-header,
+:root[data-theme="dark"] .rate-value,
+:root[data-theme="dark"] .connectionInfoCopyValue,
+:root[data-theme="dark"] .connectionInfoValue {
+  color: #eef2f9 !important;
+}
+
+:root[data-theme="dark"] .metric-ring-value {
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .connectionInfoCopyValue:hover:not(:disabled) {
+  color: #60a5fa !important;
+}
+
+:root[data-theme="dark"] .metric-ring-label,
+:root[data-theme="dark"] .rate-label,
+:root[data-theme="dark"] .connectionInfoLabel {
+  color: #8596b0 !important;
+}
+
+:root[data-theme="dark"] .networkLatencyBadge,
+:root[data-theme="dark"] .metricNetworkButton,
+:root[data-theme="dark"] .connectionInfoDuration {
+  background: #182338 !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+  color: #cbd5e1 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+:root[data-theme="dark"] .metricNetworkButton:not(:disabled):hover,
+:root[data-theme="dark"] .networkLatencyBadge:not(:disabled):hover {
+  background: #22314e !important;
+  border-color: rgba(96, 165, 250, 0.55) !important;
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .networkInterfacesPopover {
+  --antd-arrow-background-color: #131b2e !important;
+}
+
+:root[data-theme="dark"] .networkInterfacesPopover .ant-popover-container,
+:root[data-theme="dark"] .networkInterfacesPopover .ant-popover-inner {
+  background: #101727 !important;
+  border: 1px solid rgba(148, 163, 184, 0.2) !important;
+  box-shadow: 0 22px 48px -12px rgba(0, 0, 0, 0.78) !important;
+}
+
+:root[data-theme="dark"] .networkInterfacesPopover .ant-popover-title {
+  background: linear-gradient(180deg, #152036 0%, #11192b 100%) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.14) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .networkInterfacesPanel {
+  background: transparent !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceSummaryUpload {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.14) 0%, rgba(16, 185, 129, 0.05) 100%) !important;
+  border-color: rgba(16, 185, 129, 0.28) !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceSummaryUpload .networkInterfaceSummaryIcon,
+:root[data-theme="dark"] .networkInterfaceUpload > span,
+:root[data-theme="dark"] .networkInterfacesActiveMeta.is-active {
+  color: #34d399 !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceSummaryDownload {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.15) 0%, rgba(99, 102, 241, 0.05) 100%) !important;
+  border-color: rgba(59, 130, 246, 0.3) !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceSummaryDownload .networkInterfaceSummaryIcon,
+:root[data-theme="dark"] .networkInterfaceDownload > span {
+  color: #60a5fa !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceRow {
+  background: #141d30 !important;
+  border-color: rgba(148, 163, 184, 0.13) !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceRow:hover {
+  background: #18233a !important;
+  border-color: rgba(96, 165, 250, 0.4) !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceRow.is-primary {
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.14) 0%, #141d30 100%) !important;
+  border-color: rgba(96, 165, 250, 0.42) !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceDot {
+  background: #475569 !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceDot.is-active {
+  background: #34d399 !important;
+  box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.2) !important;
+}
+
+:root[data-theme="dark"] .networkInterfaceRate {
+  background: #0c1220 !important;
+}
+
+:root[data-theme="dark"] .networkInterfacesCount,
+:root[data-theme="dark"] .networkInterfaceSpeed {
+  background: #1b263d !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #cbd5e1 !important;
+}
+
+/* ─── AppStatusBar 底部状态栏 ────────────────────────────────────────────── */
+:root[data-theme="dark"] .appStatusBar {
+  background: #0a0f1a !important;
+  border-top: 1px solid rgba(148, 163, 184, 0.11) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .status-radar-capsule,
+:root[data-theme="dark"] .status-chip {
+  background: #121a2b !important;
+  border: 1px solid rgba(148, 163, 184, 0.13) !important;
+  color: #94a3b8 !important;
+}
+
+:root[data-theme="dark"] .status-radar-capsule.radar-connected {
+  background: rgba(16, 185, 129, 0.11) !important;
+  border-color: rgba(16, 185, 129, 0.28) !important;
+}
+
+:root[data-theme="dark"] .status-radar-capsule:hover,
+:root[data-theme="dark"] .status-chip:hover {
+  background: #1a263e !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+}
+
+:root[data-theme="dark"] .status-chip.active {
+  background: rgba(16, 185, 129, 0.13) !important;
+  border-color: rgba(16, 185, 129, 0.34) !important;
+  color: #34d399 !important;
+}
+
+:root[data-theme="dark"] .status-host-tag,
+:root[data-theme="dark"] .chip-value {
+  color: #eef2f9 !important;
+}
+
+/* ─── 全局浮层（Tooltip / Dropdown / Popover / Message / Modal / Drawer） ── */
+:root[data-theme="dark"] .ant-dropdown .ant-dropdown-menu,
+:root[data-theme="dark"] .ant-select-dropdown,
+:root[data-theme="dark"] .ant-popover .ant-popover-inner,
+:root[data-theme="dark"] .ant-message-notice-content {
+  background: #141d30 !important;
+  border: 1px solid rgba(148, 163, 184, 0.18) !important;
+  box-shadow: 0 18px 42px -12px rgba(0, 0, 0, 0.72) !important;
+}
+
+:root[data-theme="dark"] .ant-tooltip-inner,
+:root[data-theme="dark"] .ant-tooltip-container {
+  background: #182338 !important;
+  color: #f1f5f9 !important;
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  box-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.68);
+}
+
+:root[data-theme="dark"] .ant-tooltip-arrow::before,
+:root[data-theme="dark"] .ant-tooltip-arrow::after {
+  background: #182338 !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+:root[data-theme="dark"] .detailHoverTooltip,
+:root[data-theme="dark"] .backupRecordRowTooltip {
+  --antd-arrow-background-color: #141d30 !important;
+}
+
+:root[data-theme="dark"] .detailHoverTooltip .ant-tooltip-inner,
+:root[data-theme="dark"] .detailHoverPanel,
+:root[data-theme="dark"] .backupRecordRowTooltip .ant-tooltip-inner {
+  background: #141d30 !important;
+  background-color: #141d30 !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .transferDrawer .ant-drawer-header,
+:root[data-theme="dark"] .transferDrawer .ant-drawer-body,
+:root[data-theme="dark"] .transferDrawer.ant-drawer-content,
+:root[data-theme="dark"] .transferDrawer .ant-drawer-content {
+  background: #0f1523 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .transferDrawer .ant-drawer-extra .ant-btn,
+:root[data-theme="dark"] .transferDrawer .ant-drawer-close {
+  background: #182338 !important;
+  border-color: var(--border) !important;
+  color: #cbd5e1 !important;
+}
+
+:root[data-theme="dark"] .transferListItem,
+:root[data-theme="dark"] .saveRecordItem {
+  background: #141d30 !important;
+  border: 1px solid rgba(148, 163, 184, 0.12) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04) !important;
+}
+
+:root[data-theme="dark"] .transferListError {
+  background: rgba(239, 68, 68, 0.14) !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme="dark"] .transferListTitle strong,
+:root[data-theme="dark"] .detailHoverTitle,
+:root[data-theme="dark"] .detailHoverGrid strong {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .transferListTitle > span,
+:root[data-theme="dark"] .transferListPaths,
+:root[data-theme="dark"] .transferListMeta,
+:root[data-theme="dark"] .detailHoverGrid span {
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .commandDialogModal .ant-modal-content,
+:root[data-theme="dark"] .commandDialogModal .ant-modal-container,
+:root[data-theme="dark"] .fileCreateModal .ant-modal-container,
+:root[data-theme="dark"] .fileOperationModal .ant-modal-content,
+:root[data-theme="dark"] .fileOperationModal .ant-modal-container {
+  background: #0f1523 !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .commandDialogHeader,
+:root[data-theme="dark"] .commandDialogFooter,
+:root[data-theme="dark"] .fileCreateModal .ant-modal-header,
+:root[data-theme="dark"] .fileCreateModal .ant-modal-footer {
+  background: #141d30 !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .commandDialogTitle {
+  background: linear-gradient(135deg, #f8fafc 0%, #60a5fa 70%, #a78bfa 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+
+:root[data-theme="dark"] .commandDialogModal .ant-input,
+:root[data-theme="dark"] .commandDialogModal .ant-input-affix-wrapper,
+:root[data-theme="dark"] .commandDialogModal .commandNameInput,
+:root[data-theme="dark"] .commandDialogModal .commandDialogTextarea,
+:root[data-theme="dark"] .commandScriptEditor,
+:root[data-theme="dark"] .fileCreateNameInput.ant-input-affix-wrapper,
+:root[data-theme="dark"] .fileOperationPathItem .ant-input-affix-wrapper {
+  background: #0a0f1b !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .commandScriptToolbar,
+:root[data-theme="dark"] .commandDialogTip,
+:root[data-theme="dark"] .commandDialogTip kbd,
+:root[data-theme="dark"] .commandDialogModeBadge,
+:root[data-theme="dark"] .commandDialogFieldIcon,
+:root[data-theme="dark"] .commandDialogNameItem .commandNameCounter,
+:root[data-theme="dark"] .commandDialogFooter .ant-btn-default,
+:root[data-theme="dark"] .fileCreateLocation,
+:root[data-theme="dark"] .fileCreateLocationIcon,
+:root[data-theme="dark"] .fileOperationTreeContainer,
+:root[data-theme="dark"] .fileCreateTypePicker .ant-radio-wrapper,
+:root[data-theme="dark"] .fileCreateTypeIcon {
+  background: #182338 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .commandDialogFooter .ant-btn-primary:disabled {
+  background: #1e293b !important;
+  color: #64748b !important;
+}
+
+:root[data-theme="dark"] .fileDialogTypeOption,
+:root[data-theme="dark"] .fileDialogTargetCard,
+:root[data-theme="dark"] .fileDialogHint {
+  background: #141d30 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .fileDialogTypeOption.is-active {
+  background: var(--accent-dim) !important;
+  border-color: var(--accent) !important;
+}
+
+/* ─── 原生高速目录树与文件表格 GPU 合成丝滑滚动 ───────────────────────────── */
+.nativePathTree {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  contain: layout style paint;
+  will-change: scroll-position;
+  outline: none;
+}
+
+.nativeTreeRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 30px;
+  height: 30px;
+  min-width: 0;
+  padding-right: 8px;
+  border-radius: 7px;
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.nativeTreeRow:hover,
+.nativeTreeRow.is-selected {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.nativeTreeRow.is-selected {
+  font-weight: 600;
+}
+
+.nativeTreeSwitcher {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  flex: 0 0 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.nativeTreeSwitcher:hover {
+  background: var(--bg-hover);
+  color: var(--text-primary);
+}
+
+.nativeTreeSwitcher.is-leaf {
+  pointer-events: none;
+}
+
+.nativeTreeSwitcher.is-open .pathTreeChevron::before {
+  transform: translate(-50%, -50%) rotate(45deg);
+}
+
+.nativeTreeIcon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  font-size: 14px;
+  color: var(--warning);
+}
+
+.nativeTreeTitle {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:root[data-theme="dark"] .nativeTreeRow {
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .nativeTreeRow:hover,
+:root[data-theme="dark"] .nativeTreeRow.is-selected {
+  background: rgba(59, 130, 246, 0.16);
+  color: #60a5fa;
+}
+
+:root[data-theme="dark"] .nativeTreeSwitcher {
+  color: #64748b;
+}
+
+:root[data-theme="dark"] .nativeTreeSwitcher:hover {
+  background: rgba(148, 163, 184, 0.12);
+  color: #e2e8f0;
+}
+
+.fileTableSurface .ant-table-body {
+  contain: layout style paint;
+  will-change: scroll-position;
+}
+
+.fileTableSurface .ant-table-tbody > tr > td {
+  transition: none !important;
+}
+
+/* ─── 传输中心轻量原生卡片控件、极简进度条与长列表离屏跳过渲染 ──────────────── */
+.transferListItem {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 112px;
+}
+
+.transferCardActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: 0 0 auto;
+}
+
+.transferCardBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background-color 0.12s ease, color 0.12s ease;
+}
+
+.transferCardBtn:hover:not(:disabled) {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.transferCardBtn.is-danger:hover:not(:disabled) {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.transferCardBtn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.transferSlimProgress {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--bg-overlay);
+  overflow: hidden;
+}
+
+.transferSlimProgress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.14s ease;
+}
+
+.transferSlimProgress.is-success > span {
+  background: #10b981;
+}
+
+.transferSlimProgress.is-exception > span {
+  background: #ef4444;
+}
+
+.transferLoadMoreBtn {
+  width: 100%;
+  height: 34px;
+  border-radius: 9px;
+  border: 1px dashed var(--border-strong);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.14s ease, color 0.14s ease, background-color 0.14s ease;
+}
+
+.transferLoadMoreBtn:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-dim);
+}
+
+:root[data-theme="dark"] .transferCardBtn {
+  background: #182338;
+  border-color: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+:root[data-theme="dark"] .transferSlimProgress {
+  background: #1e293b;
+}
+
+:root[data-theme="dark"] .transferLoadMoreBtn {
+  background: #141d30;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}

@@ -776,6 +776,24 @@ function App() {
   const settingsMounted = useOpenedPanel(settingsOpen || aiApiOpen);
   const tunnelMounted = useOpenedPanel(tunnelOpen);
 
+  // 主界面就绪后空闲预加载高频弹窗与抽屉模块，避免首次点击产生分包加载停顿。
+  useEffect(() => {
+    if (!appReady) return;
+    const timer = window.setTimeout(() => {
+      void import("./components/TransferCenter");
+      void import("./components/SettingsModal");
+      void import("./components/SessionConfigModal");
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [appReady]);
+
+  // 打开全局设置后预加载备份与隧道弹窗分包，保证四个快捷入口弹窗动效完全一致且零延迟弹出。
+  useEffect(() => {
+    if (!settingsOpen) return;
+    void import("./components/BackupModal");
+    void import("./components/TunnelDrawer");
+  }, [settingsOpen]);
+
   return (
     <AppProviders>
       {/* 主界面始终渲染 */}
@@ -855,6 +873,9 @@ function App() {
                     <EmptyWorkspace
                       sessionCount={configSessions.length}
                       onAddSession={() => void addSession()}
+                      onOpenTunnel={() => setTunnelOpen(true)}
+                      onOpenAiApi={() => setAiApiOpen(true)}
+                      onOpenBackup={() => setBackupOpen(true)}
                     />
                   </main>
                 )}
@@ -922,59 +943,72 @@ function App() {
           </Suspense>
       )}
       {configSnapshot && (
-          <Suspense fallback={null}>
-            {backupMounted && <BackupModal
-              open={backupOpen}
-              busy={backupBusy}
-              settings={currentSettings}
-              records={configSnapshot.data.backupRecords ?? []}
-              onClose={() => setBackupOpen(false)}
-              onExport={exportBackup}
-              onImport={importBackup}
-              onSettingsSave={saveBackupSettings}
-              onRunNow={() => runConfiguredBackup()}
-              onRestoreRecord={restoreBackupRecord}
-              onDeleteRecord={deleteBackupRecord}
-            />}
-            {settingsMounted && <SettingsModal
-              open={settingsOpen}
-              initialValue={currentSettings}
-              onClose={() => setSettingsOpen(false)}
-              onSubmit={saveSettings}
-              onBackupOpen={() => setBackupOpen(true)}
-              onTunnelOpen={() => setTunnelOpen(true)}
-              onApiServerChange={setApiServerStatus}
-              onSettingsChange={applyConfigSnapshot}
-              aiApiOpen={aiApiOpen}
-              onAiApiOpenChange={setAiApiOpen}
-              appInfo={appInfo}
-              updateInfo={updateInfo}
-              updateError={updateError}
-              updateChecking={updateChecking}
-              updateDownloading={updateDownloading}
-              downloadedUpdatePath={downloadedUpdatePath}
-              updateRepo={appApi.updateRepo()}
-              onCheckUpdate={checkForUpdate}
-              onDownloadUpdate={downloadUpdate}
-              onInstallUpdate={installUpdate}
-              onIgnoreUpdate={ignoreUpdateVersion}
-              onOpenDatabaseDir={openDatabaseDir}
-              onOpenPathDir={openPathDir}
-              onOpenExternalUrl={openExternalUrl}
-            />}
-            {tunnelMounted && <TunnelDrawer
-              open={tunnelOpen}
-              sessions={configSessions}
-              tunnels={configSnapshot.data.tunnels ?? []}
-              forwards={forwards}
-              onClose={() => setTunnelOpen(false)}
-              onCreate={createTunnel}
-              onUpdate={updateTunnel}
-              onDelete={deleteTunnel}
-              onStart={startTunnel}
-              onStop={stopTunnel}
-            />}
-          </Suspense>
+          <>
+            {/* 每个懒加载弹窗拥有独立 Suspense 边界，防止首次打开备份/隧道弹窗时挂起并闪关已打开的全局设置弹窗 */}
+            {backupMounted && (
+              <Suspense fallback={null}>
+                <BackupModal
+                  open={backupOpen}
+                  busy={backupBusy}
+                  settings={currentSettings}
+                  records={configSnapshot.data.backupRecords ?? []}
+                  onClose={() => setBackupOpen(false)}
+                  onExport={exportBackup}
+                  onImport={importBackup}
+                  onSettingsSave={saveBackupSettings}
+                  onRunNow={() => runConfiguredBackup()}
+                  onRestoreRecord={restoreBackupRecord}
+                  onDeleteRecord={deleteBackupRecord}
+                />
+              </Suspense>
+            )}
+            {settingsMounted && (
+              <Suspense fallback={null}>
+                <SettingsModal
+                  open={settingsOpen}
+                  initialValue={currentSettings}
+                  onClose={() => setSettingsOpen(false)}
+                  onSubmit={saveSettings}
+                  onBackupOpen={() => setBackupOpen(true)}
+                  onTunnelOpen={() => setTunnelOpen(true)}
+                  onApiServerChange={setApiServerStatus}
+                  onSettingsChange={applyConfigSnapshot}
+                  aiApiOpen={aiApiOpen}
+                  onAiApiOpenChange={setAiApiOpen}
+                  appInfo={appInfo}
+                  updateInfo={updateInfo}
+                  updateError={updateError}
+                  updateChecking={updateChecking}
+                  updateDownloading={updateDownloading}
+                  downloadedUpdatePath={downloadedUpdatePath}
+                  updateRepo={appApi.updateRepo()}
+                  onCheckUpdate={checkForUpdate}
+                  onDownloadUpdate={downloadUpdate}
+                  onInstallUpdate={installUpdate}
+                  onIgnoreUpdate={ignoreUpdateVersion}
+                  onOpenDatabaseDir={openDatabaseDir}
+                  onOpenPathDir={openPathDir}
+                  onOpenExternalUrl={openExternalUrl}
+                />
+              </Suspense>
+            )}
+            {tunnelMounted && (
+              <Suspense fallback={null}>
+                <TunnelDrawer
+                  open={tunnelOpen}
+                  sessions={configSessions}
+                  tunnels={configSnapshot.data.tunnels ?? []}
+                  forwards={forwards}
+                  onClose={() => setTunnelOpen(false)}
+                  onCreate={createTunnel}
+                  onUpdate={updateTunnel}
+                  onDelete={deleteTunnel}
+                  onStart={startTunnel}
+                  onStop={stopTunnel}
+                />
+              </Suspense>
+            )}
+          </>
       )}
       {configSnapshot && sessionModal && (
           <Suspense fallback={null}>

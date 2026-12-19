@@ -2822,3 +2822,168 @@
   }
 }
 
+
+
+/* ─── TunnelDrawer & TunnelConfigModal 曜石深色 Obsidian Dark ───────────── */
+:root[data-theme="dark"] .tunnelModal .ant-modal-container,
+:root[data-theme="dark"] .tunnelModal .ant-modal-content,
+:root[data-theme="dark"] .tunnelModal .ant-modal-body,
+:root[data-theme="dark"] .tunnelWorkspace,
+:root[data-theme="dark"] .tunnelConfigModal .ant-modal-container,
+:root[data-theme="dark"] .tunnelConfigModal .ant-modal-content,
+:root[data-theme="dark"] .tunnelConfigModal .ant-modal-body,
+:root[data-theme="dark"] .tunnelConfigWorkspace {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .tunnelModal .ant-modal-header,
+:root[data-theme="dark"] .tunnelSidebar,
+:root[data-theme="dark"] .tunnelConfigModal .ant-modal-header,
+:root[data-theme="dark"] .tunnelConfigSidebar,
+:root[data-theme="dark"] .tunnelConfigFooter {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .tunnelModal .ant-modal-close,
+:root[data-theme="dark"] .tunnelConfigModal .ant-modal-close {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .tunnelHealthCard,
+:root[data-theme="dark"] .tunnelMetricCard,
+:root[data-theme="dark"] .tunnelQuickType,
+:root[data-theme="dark"] .tunnelSecurityNote,
+:root[data-theme="dark"] .tunnelListCard,
+:root[data-theme="dark"] .tunnelTableFrame,
+:root[data-theme="dark"] .tunnelRunningStrip,
+:root[data-theme="dark"] .tunnelConfigPreview,
+:root[data-theme="dark"] .tunnelConfigStep,
+:root[data-theme="dark"] .tunnelConfigSecurityNote,
+:root[data-theme="dark"] .tunnelConfigPanel,
+:root[data-theme="dark"] .tunnelConfigEndpointCard,
+:root[data-theme="dark"] .tunnelConfigDynamicTarget,
+:root[data-theme="dark"] .tunnelConfigRouteHint {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .tunnelTableHead,
+:root[data-theme="dark"] .tunnelListFooter,
+:root[data-theme="dark"] .tunnelModal .tunnelWorkspaceTabs.ant-segmented,
+:root[data-theme="dark"] .tunnelConfigModal .tunnelConfigTypeSegment.ant-segmented,
+:root[data-theme="dark"] .tunnelModalHeaderStatus,
+:root[data-theme="dark"] .tunnelHealthIcon,
+:root[data-theme="dark"] .tunnelQuickTypeIcon,
+:root[data-theme="dark"] .tunnelSecurityNote > span,
+:root[data-theme="dark"] .tunnelListHeading > span,
+:root[data-theme="dark"] .tunnelSessionIcon,
+:root[data-theme="dark"] .tunnelEmptyIcon,
+:root[data-theme="dark"] .tunnelRunningIcon,
+:root[data-theme="dark"] .tunnelConfigPreviewIcon,
+:root[data-theme="dark"] .tunnelConfigPreviewEndpoint,
+:root[data-theme="dark"] .tunnelConfigPreviewArrow,
+:root[data-theme="dark"] .tunnelConfigStepIndex,
+:root[data-theme="dark"] .tunnelConfigPanelIcon,
+:root[data-theme="dark"] .tunnelConfigTypeOptionIcon,
+:root[data-theme="dark"] .tunnelConfigEndpointHead > span,
+:root[data-theme="dark"] .tunnelConfigRouteDirection > span {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .tunnelTableRow {
+  background: var(--bg-surface) !important;
+  border-bottom-color: var(--border-light) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .tunnelTableRow:hover,
+:root[data-theme="dark"] .tunnelQuickType:hover,
+:root[data-theme="dark"] .tunnelConfigEndpointCard:hover {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border-strong) !important;
+}
+
+:root[data-theme="dark"] .tunnelModal .tunnelWorkspaceTabs .ant-segmented-item-selected,
+:root[data-theme="dark"] .tunnelConfigModal .tunnelConfigTypeSegment .ant-segmented-item-selected {
+  background: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .tunnelHealthDivider {
+  background: var(--border) !important;
+}
+
+:root[data-theme="dark"] .tunnelTypeBadge,
+:root[data-theme="dark"] .tunnelStatePill,
+:root[data-theme="dark"] .tunnelConfigHeaderType,
+:root[data-theme="dark"] .tunnelConfigDirectionBadge {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .tunnelStatePill.is-running,
+:root[data-theme="dark"] .tunnelModalHeaderStatus.is-active {
+  background: rgba(16, 185, 129, 0.16) !important;
+  border-color: rgba(16, 185, 129, 0.35) !important;
+  color: #34d399 !important;
+}
+
+:root[data-theme="dark"] .tunnelStatePill.is-failed {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.35) !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme="dark"] .tunnelModal .tunnelRowActionButton.ant-btn,
+:root[data-theme="dark"] .tunnelModal .tunnelStopButton.ant-btn,
+:root[data-theme="dark"] .tunnelConfigFooterActions .ant-btn-default {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .tunnelToolbarActions .ant-input-affix-wrapper,
+:root[data-theme="dark"] .tunnelToolbarActions .ant-select-selector,
+:root[data-theme="dark"] .tunnelConfigModal .ant-input,
+:root[data-theme="dark"] .tunnelConfigModal .ant-input-affix-wrapper,
+:root[data-theme="dark"] .tunnelConfigModal .ant-input-number,
+:root[data-theme="dark"] .tunnelConfigModal .ant-select:not(.ant-select-customize-input),
+:root[data-theme="dark"] .tunnelConfigModal .ant-select-selector {
+  background: #0d1320 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .tunnelModal .ant-modal-title,
+:root[data-theme="dark"] .tunnelModalTitleCopy strong,
+:root[data-theme="dark"] .tunnelHealthHead > div > strong,
+:root[data-theme="dark"] .tunnelHealthRow > strong,
+:root[data-theme="dark"] .tunnelMetricCard strong,
+:root[data-theme="dark"] .tunnelQuickTypeCopy strong,
+:root[data-theme="dark"] .tunnelWorkspaceCopy strong,
+:root[data-theme="dark"] .tunnelListHeading strong,
+:root[data-theme="dark"] .tunnelNameCell strong,
+:root[data-theme="dark"] .tunnelRouteAddress,
+:root[data-theme="dark"] .tunnelSessionCell > span:last-child,
+:root[data-theme="dark"] .tunnelEmptyState strong,
+:root[data-theme="dark"] .tunnelRunningCopy > strong,
+:root[data-theme="dark"] .tunnelConfigTitleCopy strong,
+:root[data-theme="dark"] .tunnelConfigPreviewHead strong,
+:root[data-theme="dark"] .tunnelConfigPreviewEndpoint code,
+:root[data-theme="dark"] .tunnelConfigStep strong,
+:root[data-theme="dark"] .tunnelConfigPanelHead strong,
+:root[data-theme="dark"] .tunnelConfigModal .ant-form-item-label > label,
+:root[data-theme="dark"] .tunnelConfigTypeOptionCopy strong,
+:root[data-theme="dark"] .tunnelConfigEndpointHead strong,
+:root[data-theme="dark"] .tunnelConfigDynamicTarget strong {
+  color: var(--text-primary) !important;
+}

@@ -2,17 +2,21 @@ import "../styles/modals/modal-settings.css";
 import {
   ApartmentOutlined,
   AppstoreOutlined,
+  BgColorsOutlined,
   CheckCircleOutlined,
   ExportOutlined,
   GlobalOutlined,
   InfoCircleOutlined,
+  MoonOutlined,
   RightOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
+  SunOutlined,
   ThunderboltOutlined,
 } from "@ant-design/icons";
 import { App as AntdApp, Button, Form, Modal } from "antd";
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
+import { useAppTheme } from "../app/themeMode";
 import type { AppInfo, AppProxyOptions, AppSettings, ConfigSnapshot, UpdateInfo } from "../types";
 import { getErrorMessage } from "../lib/configMapping";
 import { useMountedRef } from "../lib/reactLifecycle";
@@ -56,7 +60,7 @@ interface SettingsFormValues {
   port: number;
 }
 
-export function SettingsModal({
+export const SettingsModal = memo(function SettingsModal({
   open, initialValue, onClose, onSubmit, onBackupOpen, onTunnelOpen,
   onApiServerChange, onSettingsChange, aiApiOpen, onAiApiOpenChange,
   appInfo, updateInfo, updateError, updateChecking, updateDownloading,
@@ -64,6 +68,7 @@ export function SettingsModal({
   onIgnoreUpdate, onOpenDatabaseDir, onOpenPathDir, onOpenExternalUrl,
 }: SettingsModalProps) {
   const { message } = AntdApp.useApp();
+  const { mode: themeMode, setMode: setThemeMode } = useAppTheme();
   const [form] = Form.useForm<SettingsFormValues>();
   const [aboutOpen, setAboutOpen] = useState(false);
   const [releaseNotesOpen, setReleaseNotesOpen] = useState(false);
@@ -177,6 +182,10 @@ export function SettingsModal({
                 <strong>4 项</strong>
               </div>
               <div className="settingsOverviewRow">
+                <span>界面主题</span>
+                <strong>{themeMode === "dark" ? "曜石深色" : "晴空浅色"}</strong>
+              </div>
+              <div className="settingsOverviewRow">
                 <span>网络路径</span>
                 <strong className={enabled ? "is-enabled" : ""}>{enabled ? "代理连接" : "直接连接"}</strong>
               </div>
@@ -190,11 +199,16 @@ export function SettingsModal({
             <div className="settingsSidebarSections">
               <div className="settingsSidebarSection is-services">
                 <span className="settingsSidebarStep">01</span>
+                <div><strong>外观与主题</strong><small>{themeMode === "dark" ? "曜石深色 · 多窗同步" : "晴空浅色 · 多窗同步"}</small></div>
+                <BgColorsOutlined />
+              </div>
+              <div className="settingsSidebarSection is-services">
+                <span className="settingsSidebarStep">02</span>
                 <div><strong>应用与服务</strong><small>备份、隧道、AI 与版本</small></div>
                 <AppstoreOutlined />
               </div>
               <div className={`settingsSidebarSection is-proxy ${enabled ? "is-active" : ""}`}>
-                <span className="settingsSidebarStep">02</span>
+                <span className="settingsSidebarStep">03</span>
                 <div><strong>网络代理</strong><small>{enabled ? "已配置应用代理路径" : "当前保持直接连接"}</small></div>
                 <GlobalOutlined />
               </div>
@@ -208,6 +222,59 @@ export function SettingsModal({
 
           <main className="settingsModalWorkspace">
             <div className="settingsModalScroll">
+              <section className="settingsWorkspacePanel settingsAppearancePanel">
+                <div className="settingsPanelHeader">
+                  <span className="settingsPanelIcon is-appearance" aria-hidden="true"><BgColorsOutlined /></span>
+                  <div className="settingsPanelHeading">
+                    <strong>外观与主题</strong>
+                    <span>切换界面视觉风格，主窗口、终端、编辑器与日志窗口实时同步</span>
+                  </div>
+                  <span className="settingsPanelBadge">{themeMode === "dark" ? "曜石深色" : "晴空浅色"}</span>
+                </div>
+
+                <div className="settingsThemeGrid" role="radiogroup" aria-label="选择界面主题">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={themeMode === "light"}
+                    className={`settingsThemeCard${themeMode === "light" ? " is-selected" : ""}`}
+                    onClick={() => setThemeMode("light")}
+                  >
+                    <span className="settingsThemePreview settingsThemePreview-light" aria-hidden="true">
+                      <i className="previewSidebar" />
+                      <span className="previewMain">
+                        <i className="previewTop" />
+                        <i className="previewBottom" />
+                      </span>
+                    </span>
+                    <span className="settingsThemeMeta">
+                      <strong><SunOutlined /> 晴空浅色</strong>
+                      <small>Porcelain Light · 高亮清晰白昼工作台</small>
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={themeMode === "dark"}
+                    className={`settingsThemeCard${themeMode === "dark" ? " is-selected" : ""}`}
+                    onClick={() => setThemeMode("dark")}
+                  >
+                    <span className="settingsThemePreview settingsThemePreview-dark" aria-hidden="true">
+                      <i className="previewSidebar" />
+                      <span className="previewMain">
+                        <i className="previewTop" />
+                        <i className="previewBottom" />
+                      </span>
+                    </span>
+                    <span className="settingsThemeMeta">
+                      <strong><MoonOutlined /> 曜石深色</strong>
+                      <small>Obsidian Dark · 夜间低眩光专注护眼</small>
+                    </span>
+                  </button>
+                </div>
+              </section>
+
               <section className="settingsWorkspacePanel settingsServicesPanel">
                 <div className="settingsPanelHeader">
                   <span className="settingsPanelIcon is-services" aria-hidden="true"><AppstoreOutlined /></span>
@@ -296,4 +363,18 @@ export function SettingsModal({
       />
     </>
   );
-}
+}, (prev, next) => {
+  // 设置弹窗与 AI API 弹窗均关闭时直接跳过重渲染，避免后台每秒重算表单与子弹窗
+  if (!prev.open && !next.open && !prev.aiApiOpen && !next.aiApiOpen) return true;
+  return (
+    prev.open === next.open
+    && prev.aiApiOpen === next.aiApiOpen
+    && prev.initialValue === next.initialValue
+    && prev.appInfo === next.appInfo
+    && prev.updateInfo === next.updateInfo
+    && prev.updateError === next.updateError
+    && prev.updateChecking === next.updateChecking
+    && prev.updateDownloading === next.updateDownloading
+    && prev.downloadedUpdatePath === next.downloadedUpdatePath
+  );
+});

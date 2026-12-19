@@ -1,6 +1,14 @@
 import {
   ArrowUpOutlined,
+  CheckOutlined,
+  CloseOutlined,
   CodeOutlined,
+  CopyOutlined,
+  DeleteOutlined,
+  DownloadOutlined,
+  EditOutlined,
+  ExclamationCircleFilled,
+  FileAddOutlined,
   InfoCircleOutlined,
   LoadingOutlined,
   PlusOutlined,
@@ -9,6 +17,7 @@ import {
   SearchOutlined,
   TagOutlined,
   ThunderboltOutlined,
+  UploadOutlined,
 } from "@ant-design/icons";
 import { App as AntdApp, Button, Dropdown, Form, Input, Modal, Table, Tooltip } from "antd";
 import type { MenuProps } from "antd";
@@ -34,6 +43,7 @@ import { EDITOR_CHANNEL_NAME, type EditorChannelMessage } from "../lib/editorCha
 import { closeDetachedEditorChannel, createDetachedEditorChannel, getOrCreateDetachedEditorChannel, queueDetachedEditorTab, getDetachedEditorWindow, setDetachedEditorWindow, postEditorMessage } from "../lib/detachedEditorBridge";
 import { getBaseName, getParentPath, joinPath, normalizePath } from "../lib/path";
 import { isTauriRuntime } from "../api/runtime";
+import { getAppThemeMode } from "../app/themeMode";
 import { useMountedRef } from "../lib/reactLifecycle";
 import { onSftpDirectoryInvalidation } from "../lib/sftpDirectoryEvents";
 import { createLatestRequestTracker } from "../lib/keyedInFlight";
@@ -42,6 +52,7 @@ import { fileCategoryInfo, fileCategoryMeta } from "./fileManager/fileIcons";
 import { QuickCommandDock, QuickCommandTopArea } from "./fileManager/QuickCommandPanel";
 import { FileDialogs, operationLabel, type FileDialogState } from "./fileManager/FileDialogs";
 import { DirectoryTree, buildTreeData } from "./fileManager/DirectoryTree";
+import { SPLIT_RESIZE_END_EVENT } from "./SplitPane";
 import { contextMenuPositionInContainer } from "./fileManager/contextMenuPosition";
 import { useFileTableScrollSync } from "./fileManager/useFileTableScrollSync";
 import type { RemoteDownloadSelection } from "../app/remoteDownloadPlan";
@@ -127,7 +138,7 @@ const baseColumns: ColumnsType<RemoteFileEntry> = [
       return <span title={formatted === value ? value : `${formatted}（北京时间）`}>{formatted}</span>;
     },
   },
-  { title: "权限", key: "permissions", dataIndex: "permissions", render: (value: string) => <span title={value}>{value}</span> },
+  { title: "权限", key: "permissions", dataIndex: "permissions", render: (value: string) => <span className="filePermText" title={value}>{value}</span> },
   { title: "用户/组", key: "owner", dataIndex: "owner", render: (value: string) => <span title={value}>{value || "-"}</span> },
 ];
 
@@ -149,9 +160,28 @@ const TYPE_COLUMN_CELL_CHROME = 34;
 
 const COLUMN_WIDTHS_KEY = "helm:fileColumnWidths";
 const QUICK_COMMAND_DOCK_WIDTH_KEY = "helm:quickCommandDockWidth";
-const QUICK_COMMAND_DOCK_DEFAULT_WIDTH = 340;
-const QUICK_COMMAND_DOCK_MIN_WIDTH = 286;
-const QUICK_COMMAND_DOCK_MAX_WIDTH = 440;
+const QUICK_COMMAND_DOCK_DEFAULT_WIDTH = 300;
+const QUICK_COMMAND_DOCK_MIN_WIDTH = 260;
+const QUICK_COMMAND_DOCK_MAX_WIDTH = 420;
+
+/** 将远端路径拆分为可点击的面包屑段 */
+function buildPathBreadcrumbs(currentPath: string): Array<{ label: string; path: string }> {
+  const normalized = normalizePath(currentPath);
+  if (normalized === "/") return [{ label: "/", path: "/" }];
+  const parts = normalized.split("/").filter(Boolean);
+  const crumbs: Array<{ label: string; path: string }> = [{ label: "/", path: "/" }];
+  let acc = "";
+  for (const part of parts) {
+    acc = `${acc}/${part}`;
+    crumbs.push({ label: part, path: acc });
+  }
+  return crumbs;
+}
+
+/** 构造安全的 POSIX 单引号路径，用于终端 cd 跳转 */
+function quotePosixPath(targetPath: string): string {
+  return `'${targetPath.replace(/'/g, "'\\''")}'`;
+}
 
 function normalizeQuickCommandDockWidth(value: unknown) {
   if (typeof value !== "number" || !Number.isFinite(value)) return QUICK_COMMAND_DOCK_DEFAULT_WIDTH;
@@ -267,9 +297,13 @@ function FileManagerView({
   const [searchText, setSearchText] = useState("");
   const [searching, setSearching] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
+  const [pathEditing, setPathEditing] = useState(false);
+  const [pathDraft, setPathDraft] = useState("");
   const [focusedPath, setFocusedPath] = useState<string | null>(null);
   const [tableScrollY, setTableScrollY] = useState(180);
   const [selectedRowKeys, setSelectedRowKeys] = useState<string[]>([]);
+  const [bulkCopied, setBulkCopied] = useState(false);
+  const bulkCopiedTimerRef = useRef<number | null>(null);
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [dialog, setDialog] = useState<FileDialogState | null>(null);
   const [directoryEntries, setDirectoryEntries] = useState<Record<string, RemoteFileEntry[]>>(
@@ -440,10 +474,13 @@ function FileManagerView({
   const allFiles = useMemo(() => sortRemoteEntries(session.files), [session.files]);
   const lowerSearchText = searchText.toLowerCase();
   const files = useMemo(
-    () => (lowerSearchText ? allFiles.filter((f) => f.name.toLowerCase().includes(lowerSearchText)) : allFiles),
+    () => (lowerSearchText ? allFiles.filter((file) => file.name.toLowerCase().includes(lowerSearchText)) : allFiles),
     [allFiles, lowerSearchText],
   );
-  useFileTableScrollSync(tableSurfaceRef, files.length > 0);
+  const pathBreadcrumbs = useMemo(() => buildPathBreadcrumbs(path), [path]);
+  // 仅在超大目录（>400 项）启用虚拟滚动；常规目录使用浏览器原生 GPU 合成滚动，避免 rc-virtual-list 拦截滚轮卡顿。
+  const useVirtualTable = files.length > 400;
+  useFileTableScrollSync(tableSurfaceRef, files.length > 0, useVirtualTable);
   const effectiveColumnWidths = useMemo<Record<string, number>>(
     () => ({
       ...columnWidths,
@@ -457,10 +494,6 @@ function FileManagerView({
   const filesMatchCurrentPath = Boolean(
     session.filesPath && normalizePath(session.filesPath) === path,
   );
-  const headerEntry = useMemo(() => {
-    if (!filesMatchCurrentPath || selectedRowKeys.length !== 1) return undefined;
-    return files.find((entry) => (entry.path || joinPath(path, entry.name)) === selectedRowKeys[0]);
-  }, [files, filesMatchCurrentPath, path, selectedRowKeys]);
   const directoryChanging = canUseFiles && (filesLoading || !filesMatchCurrentPath);
   const tableLoading = searching || refreshing || directoryChanging;
   const treeData = useMemo(
@@ -524,7 +557,8 @@ function FileManagerView({
     const startWidth = quickCommandDockWidth;
 
     function onMove(event: MouseEvent) {
-      resizeQuickCommandDock(startWidth + startX - event.clientX);
+      // 常用命令停靠栏位于 SFTP 表格左侧，向右拖动分隔条增大宽度，向左拖动减小宽度。
+      resizeQuickCommandDock(startWidth + (event.clientX - startX));
     }
 
     const cleanup = () => {
@@ -558,19 +592,18 @@ function FileManagerView({
           onHeaderCell: () => headerCellProps,
         };
         if (key === "name") {
-          const label = !headerEntry || headerEntry.fileType === "directory" ? "目录名" : "文件名";
-          const name = headerEntry?.name ?? (getBaseName(path) || "/");
-          const fullPath = headerEntry ? headerEntry.path || joinPath(path, headerEntry.name) : path;
+          // 保持列定义不随选中项变化，避免每次勾选复选框都触发虚拟表格整表重算列宽与重渲染。
+          const name = getBaseName(path) || "/";
           col.title = (
             <span className="fileColumnNameHeader">
-              <span className="fileColumnNameLabel">{label}</span>
-              <span className="fileColumnPathHint" title={fullPath}>{name}</span>
+              <span className="fileColumnNameLabel">目录名</span>
+              <span className="fileColumnPathHint" title={path}>{name}</span>
             </span>
           );
         }
         return col;
       }),
-    [effectiveColumnWidths, handleColumnResizeStart, headerEntry, path, quickCommandHiddenColumnKeys],
+    [effectiveColumnWidths, handleColumnResizeStart, path, quickCommandHiddenColumnKeys],
   );
 
   const tableColumnWidth = useMemo(
@@ -584,7 +617,35 @@ function FileManagerView({
     () => Math.max(tableColumnWidth, tableSurfaceWidth > 0 ? Math.ceil(tableSurfaceWidth) + 12 : 0),
     [tableColumnWidth, tableSurfaceWidth],
   );
+  const tableScroll = useMemo(() => ({ x: tableScrollX, y: tableScrollY }), [tableScrollX, tableScrollY]);
   const selectedRowKeySet = useMemo(() => new Set(selectedRowKeys), [selectedRowKeys]);
+  const handleRowSelectionChange = useCallback((keys: React.Key[]) => {
+    setContextMenu(null);
+    setSelectedRowKeys(keys.filter(isStringKey));
+  }, []);
+  const tableRowSelection = useMemo(
+    () => ({
+      selectedRowKeys,
+      onChange: handleRowSelectionChange,
+      columnWidth: SELECTION_COLUMN_WIDTH,
+    }),
+    [handleRowSelectionChange, selectedRowKeys],
+  );
+
+  useEffect(() => {
+    setBulkCopied(false);
+    if (bulkCopiedTimerRef.current !== null) {
+      window.clearTimeout(bulkCopiedTimerRef.current);
+      bulkCopiedTimerRef.current = null;
+    }
+  }, [selectedRowKeys]);
+
+  useEffect(() => () => {
+    if (bulkCopiedTimerRef.current !== null) {
+      window.clearTimeout(bulkCopiedTimerRef.current);
+      bulkCopiedTimerRef.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -599,18 +660,31 @@ function FileManagerView({
     const element = tableSurfaceRef.current;
     if (!element) return;
     const header = element.querySelector<HTMLElement>(".ant-table-header");
-    const update = () => {
+    let rafId = 0;
+    const measure = () => {
+      rafId = 0;
       const headerHeight = header?.getBoundingClientRect().height ?? 30;
       const scrollbarHeight = Number.parseFloat(
         getComputedStyle(element).getPropertyValue("--file-table-scrollbar-height"),
       ) || 10;
-      setTableScrollY(Math.max(1, element.getBoundingClientRect().height - headerHeight - scrollbarHeight));
+      const next = Math.max(1, element.getBoundingClientRect().height - headerHeight - scrollbarHeight);
+      setTableScrollY((prev) => (prev === next ? prev : next));
     };
-    update();
+    const update = () => {
+      // 分割条拖拽期间暂缓表格虚拟高度重排，松手后通过 SPLIT_RESIZE_END_EVENT 一次性对齐。
+      if (document.body.classList.contains("isResizing")) return;
+      if (!rafId) rafId = window.requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener(SPLIT_RESIZE_END_EVENT, measure);
     const observer = new ResizeObserver(update);
     observer.observe(element);
     if (header) observer.observe(header);
-    return () => observer.disconnect();
+    return () => {
+      if (rafId) window.cancelAnimationFrame(rafId);
+      window.removeEventListener(SPLIT_RESIZE_END_EVENT, measure);
+      observer.disconnect();
+    };
   }, []);
 
   useLayoutEffect(() => {
@@ -867,11 +941,11 @@ function FileManagerView({
           resizable: true,
           decorations: false,
           devtools: import.meta.env.DEV,
-          maximizable: false,
+          maximizable: true,
           minimizable: true,
           closable: true,
           shadow: true,
-          backgroundColor: "#f7f9fc",
+          backgroundColor: getAppThemeMode() === "dark" ? "#0b0f17" : "#eef2f7",
         });
         let unlistenError: (() => void) | undefined;
         let unlistenDestroyed: (() => void) | undefined;
@@ -961,12 +1035,74 @@ function FileManagerView({
     }
   }
 
-  function goParent() {
+  function navigateToPath(targetPath: string) {
     if (!canUseFiles) return;
+    const normalized = normalizePath(targetPath);
+    setPathEditing(false);
     setSelectedRowKeys([]);
-    onPathChange(getParentPath(path));
     setSearchText("");
     setFocusedPath(null);
+    if (normalized !== path) {
+      onPathChange(normalized);
+    }
+  }
+
+  function startPathEditing() {
+    if (!canUseFiles) return;
+    setPathDraft(path);
+    setPathEditing(true);
+  }
+
+  function submitPathDraft() {
+    const trimmed = pathDraft.trim();
+    if (!trimmed) {
+      setPathEditing(false);
+      return;
+    }
+    navigateToPath(trimmed);
+  }
+
+  async function openUploadDialog() {
+    if (!canUseFiles) return;
+    if (!isTauriRuntime()) {
+      message.info("请直接将本地文件拖拽到文件列表中上传");
+      return;
+    }
+    try {
+      const { open: openDialog } = await import("@tauri-apps/plugin-dialog");
+      const selected = await openDialog({ title: "选择要上传到当前目录的文件", multiple: true });
+      if (!mountedRef.current || !selected) return;
+      const paths = Array.isArray(selected) ? selected : [selected];
+      if (paths.length > 0) {
+        await uploadPaths(paths);
+      }
+    } catch (error) {
+      if (mountedRef.current) {
+        message.error(`选择上传文件失败：${getErrorMessage(error)}`);
+      }
+    }
+  }
+
+  async function openCurrentPathInTerminal() {
+    if (session.state !== "connected" || !session.terminalId) {
+      message.info("当前终端未就绪");
+      return;
+    }
+    try {
+      await onSendCommand(`cd ${quotePosixPath(path)}`);
+      if (mountedRef.current) {
+        message.success(`终端已切换到 ${path}`);
+      }
+    } catch (error) {
+      if (mountedRef.current) {
+        message.error(`切换终端目录失败：${getErrorMessage(error)}`);
+      }
+    }
+  }
+
+  function goParent() {
+    if (!canUseFiles) return;
+    navigateToPath(getParentPath(path));
   }
 
   useEffect(() => {
@@ -991,6 +1127,7 @@ function FileManagerView({
 
   useEffect(() => {
     setContextMenu(null);
+    setPathEditing(false);
   }, [session.id, path]);
 
   async function refresh() {
@@ -1265,6 +1402,94 @@ function FileManagerView({
     { key: "delete", label: isMulti ? `删除 ${contextEntries.length} 项` : "删除", danger: true },
   ];
 
+  const selectedEntries = useMemo(
+    () => (selectedRowKeySet.size > 0
+      ? files.filter((item) => selectedRowKeySet.has(item.path || joinPath(path, item.name)))
+      : []),
+    [files, path, selectedRowKeySet],
+  );
+
+  function triggerDownloadEntries(entries: RemoteFileEntry[]) {
+    if (entries.length === 0) return;
+    const includesDir = entries.some((item) => item.fileType === "directory");
+    const requestSessionId = session.id;
+    const requestSftpId = session.sftpId ?? null;
+    const messageKey = `prepare-download-${Date.now()}`;
+    message.open({
+      key: messageKey,
+      type: "loading",
+      content: includesDir ? "正在扫描远端目录…" : "正在准备下载…",
+      duration: 0,
+    });
+    void onDownloadFiles(entries.map((entry) => ({
+      remotePath: entry.path || joinPath(path, entry.name),
+      fileName: entry.name,
+      fileType: entry.fileType,
+    }))).then(() => {
+      message.destroy(messageKey);
+    }).catch((error) => {
+      if (
+        mountedRef.current
+        && activeRef.current
+        && sessionIdRef.current === requestSessionId
+        && directoryStateSftpIdRef.current === requestSftpId
+      ) {
+        message.open({
+          key: messageKey,
+          type: "error",
+          content: `下载准备失败：${getErrorMessage(error)}`,
+          duration: 6,
+        });
+      } else {
+        message.destroy(messageKey);
+      }
+    });
+  }
+
+  function triggerDeleteEntries(entries: RemoteFileEntry[]) {
+    if (entries.length === 0) return;
+    const paths = entries.map((e) => e.path || joinPath(path, e.name));
+    const isMultiDelete = entries.length > 1;
+    modal.confirm({
+      className: "fileDeleteConfirmModal",
+      icon: null,
+      centered: true,
+      width: 440,
+      title: null,
+      content: (
+        <div className="fileDeleteConfirmShell">
+          <div className="fileDeleteConfirmHeader">
+            <span className="fileDeleteConfirmIcon" aria-hidden="true">
+              <ExclamationCircleFilled />
+            </span>
+            <div className="fileDeleteConfirmHeading">
+              <strong>{isMultiDelete ? `确认删除 ${entries.length} 项内容？` : "确认永久删除此项？"}</strong>
+              <span>此操作将直接从远端服务器移除，删除后无法恢复</span>
+            </div>
+          </div>
+          <div className="deleteConfirmList">
+            {entries.map((e) => (
+              <div key={e.path || e.name} className="deleteConfirmRow">
+                <span className="deleteConfirmRowIcon">{fileCategoryMeta(e).icon}</span>
+                <span className="deleteConfirmRowName" title={e.path || joinPath(path, e.name)}>{e.name}</span>
+                <span className={`deleteConfirmRowTag is-${e.fileType}`}>
+                  {e.fileType === "directory" ? "文件夹" : e.fileType === "symlink" ? "链接" : "文件"}
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ),
+      okText: "永久删除",
+      okButtonProps: { danger: true },
+      cancelText: "取消",
+      onOk: () => {
+        startBackgroundOperation({ kind: "deleteMany", sourcePaths: paths });
+        setSelectedRowKeys([]);
+      },
+    });
+  }
+
   function handleContextMenuClick(key: string) {
     const entries = getContextEntries();
     setContextMenu(null);
@@ -1281,38 +1506,7 @@ function FileManagerView({
       });
     }
     if (key === "download") {
-      const requestSessionId = session.id;
-      const requestSftpId = session.sftpId ?? null;
-      const messageKey = `prepare-download-${Date.now()}`;
-      message.open({
-        key: messageKey,
-        type: "loading",
-        content: hasDirectory ? "正在扫描远端目录…" : "正在准备下载…",
-        duration: 0,
-      });
-      void onDownloadFiles(entries.map((entry) => ({
-        remotePath: entry.path || joinPath(path, entry.name),
-        fileName: entry.name,
-        fileType: entry.fileType,
-      }))).then(() => {
-        message.destroy(messageKey);
-      }).catch((error) => {
-        if (
-          mountedRef.current
-          && activeRef.current
-          && sessionIdRef.current === requestSessionId
-          && directoryStateSftpIdRef.current === requestSftpId
-        ) {
-          message.open({
-            key: messageKey,
-            type: "error",
-            content: `下载准备失败：${getErrorMessage(error)}`,
-            duration: 6,
-          });
-        } else {
-          message.destroy(messageKey);
-        }
-      });
+      triggerDownloadEntries(entries);
     }
     if (key === "copy" && entries.length === 1) {
       const fp = entries[0].path || joinPath(path, entries[0].name);
@@ -1323,30 +1517,7 @@ function FileManagerView({
       setDialog({ kind: "move", entry: entries[0], value: getParentPath(fp) });
     }
     if (key === "delete") {
-      const paths = entries.map((e) => e.path || joinPath(path, e.name));
-      modal.confirm({
-        title: `删除${entries.length > 1 ? ` ${entries.length} 项` : ""}`,
-        content: (
-          <div>
-            <div style={{ color: "#8c8c8c", fontSize: 12, marginBottom: 6 }}>以下内容将被永久删除：</div>
-            <div className="deleteConfirmList">
-              {entries.map((e) => (
-                <div key={e.name} style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                  {fileCategoryMeta(e).icon}
-                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.name}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        ),
-        okText: "删除",
-        okButtonProps: { danger: true },
-        cancelText: "取消",
-        onOk: () => {
-          startBackgroundOperation({ kind: "deleteMany", sourcePaths: paths });
-          setSelectedRowKeys([]);
-        },
-      });
+      triggerDeleteEntries(entries);
     }
   }
 
@@ -1358,6 +1529,61 @@ function FileManagerView({
       <div className="fileWorkspace">
         <QuickCommandTopArea
           leading={toolbarLeading}
+          middle={(
+            <div
+              className={`fileBreadcrumbBar${pathEditing ? " is-editing" : ""}${canUseFiles ? "" : " is-disabled"}`}
+              onDoubleClick={startPathEditing}
+            >
+              {pathEditing ? (
+                <Input
+                  size="small"
+                  autoFocus
+                  className="fileBreadcrumbInput"
+                  value={pathDraft}
+                  placeholder="输入远端路径并回车跳转，例如 /etc/nginx"
+                  onChange={(event) => setPathDraft(event.target.value)}
+                  onPressEnter={submitPathDraft}
+                  onBlur={() => setPathEditing(false)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Escape") {
+                      event.stopPropagation();
+                      setPathEditing(false);
+                    }
+                  }}
+                />
+              ) : (
+                <>
+                  <div className="fileBreadcrumbTrail" role="navigation" aria-label="当前远端路径">
+                    {pathBreadcrumbs.map((crumb, index) => (
+                      <span key={crumb.path} className="fileBreadcrumbSegment">
+                        {index > 1 && <span className="fileBreadcrumbSep" aria-hidden="true">/</span>}
+                        <button
+                          type="button"
+                          className={`fileBreadcrumbNode${index === pathBreadcrumbs.length - 1 ? " is-current" : ""}`}
+                          disabled={!canUseFiles}
+                          title={crumb.path}
+                          onClick={() => navigateToPath(crumb.path)}
+                        >
+                          {crumb.label}
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                  <Tooltip title="手动输入路径跳转">
+                    <button
+                      type="button"
+                      className="fileBreadcrumbEditButton"
+                      aria-label="编辑路径"
+                      disabled={!canUseFiles}
+                      onClick={startPathEditing}
+                    >
+                      <EditOutlined />
+                    </button>
+                  </Tooltip>
+                </>
+              )}
+            </div>
+          )}
           dockId={quickCommandDockId}
           open={quickCommandsOpen}
           onOpenChange={(open) => {
@@ -1367,19 +1593,30 @@ function FileManagerView({
         >
             <Input
               size="small"
+              className="fileSearchInput"
               placeholder="搜索文件"
-              prefix={<SearchOutlined style={{ color: "#9ca3af" }} />}
+              prefix={<SearchOutlined />}
               suffix={searching ? <LoadingOutlined className="fileSearchLoading" /> : null}
               value={searchText}
               onChange={(e) => setSearchText(e.target.value)}
               allowClear
               disabled={!canUseFiles}
-              style={{ width: 160 }}
+              style={{ width: 152 }}
             />
-            <Tooltip title="新建">
+            <span className="fileToolbarDivider" aria-hidden="true" />
+            <Tooltip title="上传文件到当前目录">
+              <Button
+                aria-label="上传文件"
+                icon={<UploadOutlined />}
+                size="small"
+                disabled={!canUseFiles}
+                onClick={() => void openUploadDialog()}
+              />
+            </Tooltip>
+            <Tooltip title="新建文件或目录">
               <Button
                 aria-label="新建文件或目录"
-                icon={<PlusOutlined />}
+                icon={<FileAddOutlined />}
                 size="small"
                 disabled={!canUseFiles}
                 onClick={openCreateDialog}
@@ -1394,7 +1631,16 @@ function FileManagerView({
                 disabled={!canUseFiles || path === "/"}
               />
             </Tooltip>
-            <Tooltip title={canUseFiles ? "刷新" : "连接 SFTP"}>
+            <Tooltip title="在终端中进入当前目录">
+              <Button
+                aria-label="在终端中进入当前目录"
+                icon={<CodeOutlined />}
+                size="small"
+                disabled={!canUseFiles || !session.terminalId}
+                onClick={() => void openCurrentPathInTerminal()}
+              />
+            </Tooltip>
+            <Tooltip title={canUseFiles ? "刷新目录" : "连接 SFTP"}>
               <Button
                 aria-label={canUseFiles ? "刷新" : "连接 SFTP"}
                 icon={<ReloadOutlined spin={refreshing} />}
@@ -1411,6 +1657,51 @@ function FileManagerView({
           ref={contentRef}
           style={{ "--quick-command-dock-width": `${quickCommandDockWidth}px` } as CSSProperties}
         >
+          {quickCommandsOpen ? (
+            <>
+              <QuickCommandDock
+                id={quickCommandDockId}
+                commandItems={commandItems}
+                onSendCommand={sendQuickCommand}
+                onEditCommand={openCommandDialog}
+                onDeleteCommand={deleteQuickCommand}
+              />
+              <button
+                type="button"
+                className="quickCommandDockResizer"
+                role="separator"
+                aria-label="调整常用命令栏宽度"
+                aria-orientation="vertical"
+                aria-valuemin={QUICK_COMMAND_DOCK_MIN_WIDTH}
+                aria-valuemax={QUICK_COMMAND_DOCK_MAX_WIDTH}
+                aria-valuenow={quickCommandDockWidth}
+                title="拖动调整命令栏宽度，双击恢复默认宽度"
+                onMouseDown={(event) => {
+                  event.preventDefault();
+                  handleQuickCommandDockResizeStart(event.clientX);
+                }}
+                onDoubleClick={() => resizeQuickCommandDock(QUICK_COMMAND_DOCK_DEFAULT_WIDTH)}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowRight") {
+                    event.preventDefault();
+                    resizeQuickCommandDock(quickCommandDockWidth + 12);
+                  }
+                  if (event.key === "ArrowLeft") {
+                    event.preventDefault();
+                    resizeQuickCommandDock(quickCommandDockWidth - 12);
+                  }
+                  if (event.key === "Home") {
+                    event.preventDefault();
+                    resizeQuickCommandDock(QUICK_COMMAND_DOCK_MIN_WIDTH);
+                  }
+                  if (event.key === "End") {
+                    event.preventDefault();
+                    resizeQuickCommandDock(QUICK_COMMAND_DOCK_MAX_WIDTH);
+                  }
+                }}
+              />
+            </>
+          ) : null}
           <DirectoryTree
             canUseFiles={canUseFiles}
             path={path}
@@ -1452,7 +1743,7 @@ function FileManagerView({
             }}
           >
             <Table
-              virtual
+              virtual={useVirtualTable}
               rowKey={(entry) => entry.path || joinPath(path, entry.name)}
               size="small"
               columns={resizableColumns}
@@ -1461,14 +1752,7 @@ function FileManagerView({
               loading={tableLoading}
               tableLayout="fixed"
               showSorterTooltip={false}
-              rowSelection={{
-                selectedRowKeys,
-                onChange: (keys) => {
-                  setContextMenu(null);
-                  setSelectedRowKeys(keys.filter(isStringKey));
-                },
-                columnWidth: SELECTION_COLUMN_WIDTH,
-              }}
+              rowSelection={tableRowSelection}
               rowClassName={(entry) => (focusedPath && entry.path === focusedPath ? "fileTableRow-focused" : "")}
               pagination={false}
               onRow={(entry) => ({
@@ -1513,7 +1797,7 @@ function FileManagerView({
                 },
                 style: { cursor: entry.fileType === "directory" ? "pointer" : "default" },
               })}
-              scroll={{ x: tableScrollX, y: tableScrollY }}
+              scroll={tableScroll}
               locale={{ emptyText: canUseFiles ? (searchText ? "无匹配文件" : "目录为空") : "SFTP 可用后显示文件" }}
             />
             <Dropdown
@@ -1535,52 +1819,68 @@ function FileManagerView({
               />
             </Dropdown>
             {dragging && <div className="fileDropOverlay">拖放到当前目录上传</div>}
+            {canUseFiles && selectedEntries.length > 0 && (
+              <div
+                className="fileBulkActionBar"
+                role="toolbar"
+                aria-label="批量文件操作"
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={(event) => event.stopPropagation()}
+              >
+                <span className="fileBulkCount">已选 <strong>{selectedEntries.length}</strong> 项</span>
+                <div className="fileBulkButtons">
+                  <Button
+                    size="small"
+                    type="primary"
+                    icon={<DownloadOutlined />}
+                    onClick={() => triggerDownloadEntries(selectedEntries)}
+                  >
+                    下载
+                  </Button>
+                  <Button
+                    size="small"
+                    className={bulkCopied ? "fileBulkCopySuccess" : undefined}
+                    icon={bulkCopied ? <CheckOutlined /> : <CopyOutlined />}
+                    onClick={() => {
+                      const paths = selectedEntries.map((item) => item.path || joinPath(path, item.name)).join("\n");
+                      void writeClipboardText(paths).then((ok) => {
+                        if (ok) {
+                          setBulkCopied(true);
+                          if (bulkCopiedTimerRef.current !== null) window.clearTimeout(bulkCopiedTimerRef.current);
+                          bulkCopiedTimerRef.current = window.setTimeout(() => {
+                            bulkCopiedTimerRef.current = null;
+                            setBulkCopied(false);
+                          }, 1600);
+                          message.success(`已复制 ${selectedEntries.length} 个路径`);
+                        } else {
+                          message.error("复制路径失败");
+                        }
+                      });
+                    }}
+                  >
+                    {bulkCopied ? "已复制" : "复制路径"}
+                  </Button>
+                  <Button
+                    size="small"
+                    danger
+                    icon={<DeleteOutlined />}
+                    onClick={() => triggerDeleteEntries(selectedEntries)}
+                  >
+                    删除
+                  </Button>
+                  <Tooltip title="取消选择">
+                    <Button
+                      size="small"
+                      type="text"
+                      aria-label="取消选择"
+                      icon={<CloseOutlined />}
+                      onClick={() => setSelectedRowKeys([])}
+                    />
+                  </Tooltip>
+                </div>
+              </div>
+            )}
           </div>
-          {quickCommandsOpen ? (
-            <>
-              <button
-                type="button"
-                className="quickCommandDockResizer"
-                role="separator"
-                aria-label="调整常用命令栏宽度"
-                aria-orientation="vertical"
-                aria-valuemin={QUICK_COMMAND_DOCK_MIN_WIDTH}
-                aria-valuemax={QUICK_COMMAND_DOCK_MAX_WIDTH}
-                aria-valuenow={quickCommandDockWidth}
-                title="拖动调整命令栏宽度，双击恢复默认宽度"
-                onMouseDown={(event) => {
-                  event.preventDefault();
-                  handleQuickCommandDockResizeStart(event.clientX);
-                }}
-                onDoubleClick={() => resizeQuickCommandDock(QUICK_COMMAND_DOCK_DEFAULT_WIDTH)}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowLeft") {
-                    event.preventDefault();
-                    resizeQuickCommandDock(quickCommandDockWidth + 12);
-                  }
-                  if (event.key === "ArrowRight") {
-                    event.preventDefault();
-                    resizeQuickCommandDock(quickCommandDockWidth - 12);
-                  }
-                  if (event.key === "Home") {
-                    event.preventDefault();
-                    resizeQuickCommandDock(QUICK_COMMAND_DOCK_MIN_WIDTH);
-                  }
-                  if (event.key === "End") {
-                    event.preventDefault();
-                    resizeQuickCommandDock(QUICK_COMMAND_DOCK_MAX_WIDTH);
-                  }
-                }}
-              />
-              <QuickCommandDock
-                id={quickCommandDockId}
-                commandItems={commandItems}
-                onSendCommand={sendQuickCommand}
-                onEditCommand={openCommandDialog}
-                onDeleteCommand={deleteQuickCommand}
-              />
-            </>
-          ) : null}
         </div>
       </div>
       <Modal

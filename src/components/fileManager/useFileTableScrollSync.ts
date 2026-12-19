@@ -1,7 +1,11 @@
 import { useLayoutEffect, type RefObject } from "react";
 
 /** Keep the fixed header aligned after Ant Design's scroll-source lock drops an update. */
-export function useFileTableScrollSync(surfaceRef: RefObject<HTMLDivElement | null>, hasRows: boolean) {
+export function useFileTableScrollSync(
+  surfaceRef: RefObject<HTMLDivElement | null>,
+  hasRows: boolean,
+  isVirtual: boolean,
+) {
   useLayoutEffect(() => {
     const surface = surfaceRef.current;
     const header = surface?.querySelector<HTMLElement>(".ant-table-header");
@@ -42,6 +46,6 @@ export function useFileTableScrollSync(surfaceRef: RefObject<HTMLDivElement | nu
       header.removeEventListener("scroll", scheduleSync);
       body.removeEventListener("scroll", scheduleSync);
     };
-    // Empty tables use a native body; reconnect when the virtual body is mounted again.
-  }, [surfaceRef, hasRows]);
+    // 空表格与虚拟/原生表格切换时重新绑定滚动容器。
+  }, [surfaceRef, hasRows, isVirtual]);
 }

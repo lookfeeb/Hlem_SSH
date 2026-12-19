@@ -13,6 +13,7 @@ import { useEffect, useRef, useState } from "react";
 import type { AppSettings, ConfigSnapshot } from "../../types";
 import { appApi, type ApiServerInfo, type ApiLogEntry } from "../../api/appApi";
 import { appEvents } from "../../api/appEvents";
+import { getAppThemeMode } from "../../app/themeMode";
 import { vaultApi } from "../../api/vaultApi";
 import { getErrorMessage } from "../../lib/configMapping";
 import { mergeApiLogEntries } from "../../lib/apiLogEntries";
@@ -213,7 +214,18 @@ export function AiApiPanel({ open, onClose, initialValue, onApiServerChange, onS
         const existing = await WebviewWindow.getByLabel("api-logs");
         if (!mountedRef.current) return;
         if (existing) { await existing.setFocus(); return; }
-        const webview = new WebviewWindow("api-logs", { url: "index.html?logWindow=1", title: "AI API 操作日志", width: 1040, height: 740, minWidth: 640, minHeight: 480, center: true, resizable: true, devtools: import.meta.env.DEV });
+        const webview = new WebviewWindow("api-logs", {
+          url: "index.html?logWindow=1",
+          title: "AI API 操作日志",
+          width: 1040,
+          height: 740,
+          minWidth: 640,
+          minHeight: 480,
+          center: true,
+          resizable: true,
+          devtools: import.meta.env.DEV,
+          backgroundColor: getAppThemeMode() === "dark" ? "#0b0f17" : "#eef2f7",
+        });
         await webview.once("tauri://error", (event) => {
           if (mountedRef.current) message.error(getErrorMessage(event.payload));
         });
@@ -345,7 +357,7 @@ export function AiApiPanel({ open, onClose, initialValue, onApiServerChange, onS
   };
 
   return (
-    <Modal open={open} title={null} className="aiApiModal" footer={null} onCancel={onClose} destroyOnHidden width={720} centered>
+    <Modal open={open} title={null} className="aiApiModal" footer={null} onCancel={onClose} width={720} centered>
       <div className="aiApiModalShell">
         <header className="aiApiModalHeader">
           <span className="aiApiModalHeaderIcon" aria-hidden="true"><ThunderboltOutlined /></span>

@@ -1,5 +1,6 @@
 import "../styles/file-manager/fm-editor.css";
 import {
+  BorderOutlined,
   CheckCircleFilled,
   CloseCircleOutlined,
   CloseOutlined,
@@ -8,16 +9,20 @@ import {
   ExclamationCircleFilled,
   FileTextOutlined,
   FolderOpenOutlined,
+  FullscreenExitOutlined,
   InfoCircleOutlined,
   MinusOutlined,
+  MoonOutlined,
   SaveOutlined,
+  SunOutlined,
 } from "@ant-design/icons";
-import { App as AntdApp, Button, ConfigProvider, Modal, Spin, message, theme } from "antd";
+import { App as AntdApp, Button, ConfigProvider, Modal, Spin, Tooltip, message } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { CSSProperties } from "react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { isTauriRuntime } from "../api/runtime";
+import { buildAppTheme, useAppTheme } from "../app/appTheme";
 import { EDITOR_CHANNEL_NAME, type EditorChannelMessage } from "../lib/editorChannel";
 import { detectFileLanguage } from "../lib/fileLanguage";
 import { getErrorMessage } from "../lib/configMapping";
@@ -111,12 +116,15 @@ function sessionColor(id?: string) {
 }
 
 export function EditorWindowApp() {
+  const { mode: themeMode, isDark, toggleMode } = useAppTheme();
+  const antdTheme = useMemo(() => buildAppTheme(themeMode), [themeMode]);
   const editorChannel = new URLSearchParams(window.location.search).get("editorWindow") ?? EDITOR_CHANNEL_NAME;
   const [tabs, setTabs] = useState<EditorTab[]>([]);
   const [activeKey, setActiveKey] = useState("");
   const [ready, setReady] = useState(false);
   const [sidebarVisible, setSidebarVisible] = useState(true);
   const [inspectorVisible, setInspectorVisible] = useState(true);
+  const [windowMaximized, setWindowMaximized] = useState(false);
   const [closePromptKey, setClosePromptKey] = useState<string | null>(null);
   const [closeAfterSaveKey, setCloseAfterSaveKey] = useState<string | null>(null);
   const [windowClosePromptOpen, setWindowClosePromptOpen] = useState(false);
@@ -389,6 +397,18 @@ export function EditorWindowApp() {
     }
   }
 
+  async function toggleMaximizeWindow() {
+    try {
+      if (isTauriRuntime()) {
+        const win = getCurrentWindow();
+        await win.toggleMaximize();
+        setWindowMaximized(await win.isMaximized());
+      }
+    } catch (error) {
+      message.error(`无法切换最大化状态：${getErrorMessage(error)}`);
+    }
+  }
+
   async function forceCloseWindow() {
     if (windowClosing) return;
     closeApprovedRef.current = true;
@@ -453,73 +473,87 @@ export function EditorWindowApp() {
   const dirtyTabs = tabs.filter(isTabDirty);
 
   return (
-    <ConfigProvider
-      locale={zhCN}
-      theme={{
-        algorithm: theme.defaultAlgorithm,
-        token: {
-          colorPrimary: "#5b67e8",
-          borderRadius: 9,
-          colorBgBase: "#ffffff",
-          colorTextBase: "#1d2a40",
-        },
-      }}
-    >
+    <ConfigProvider locale={zhCN} theme={antdTheme}>
       <AntdApp>
         <main className="detachedEditorWindow">
-          <header className="detachedEditorTitlebar" onMouseDownCapture={handleTitlebarMouseDown}>
+          <header
+            className="detachedEditorTitlebar"
+            style={activeSessionStyle}
+            onMouseDownCapture={handleTitlebarMouseDown}
+            onDoubleClick={(event) => {
+              const target = event.target;
+              if (target instanceof Element && target.closest("button, a, input")) return;
+              void toggleMaximizeWindow();
+            }}
+          >
             <div className="detachedEditorBrand" data-tauri-drag-region>
               <span className="detachedEditorBrandMark" data-tauri-drag-region>H</span>
               <span className="detachedEditorBrandCopy" data-tauri-drag-region>
                 <strong data-tauri-drag-region>HelM Editor</strong>
-                <small data-tauri-drag-region>远程文件工作区</small>
               </span>
             </div>
 
-            <div className="detachedEditorTitlebarDragSurface" data-tauri-drag-region aria-hidden="true" />
+            <div className="detachedEditorHeaderCenter" data-tauri-drag-region>
+              <div className={`detachedEditorConnectionPill ${activeTab?.disconnected ? "disconnected" : ""}`}>
+                <span className="detachedEditorConnectionDot" />
+                <CloudServerOutlined />
+                <strong>{activeTab?.sessionName || "等待远程会话"}</strong>
+              </div>
+              <div className="detachedEditorBreadcrumb" title={activeTab?.path}>
+                {activeMeta?.segments.map((segment, index) => (
+                  <span key={`${segment}-${index}`} className={index === activeMeta.segments.length - 1 ? "current" : undefined}>
+                    {index > 0 && <i>/</i>}
+                    {segment}
+                  </span>
+                ))}
+                {!activeMeta && <span className="current">文件编辑器</span>}
+              </div>
+            </div>
 
             <div className="detachedEditorWindowControls">
-              <span className={`detachedEditorSyncSummary ${activeTab?.disconnected ? "disconnected" : ""}`}>
-                {activeTab?.disconnected ? <DisconnectOutlined /> : <CheckCircleFilled />}
-                {activeTab?.disconnected ? "连接已断开" : activeDirty ? "存在未保存修改" : "远端已同步"}
-              </span>
+              <Button
+                type="primary"
+                size="small"
+                className="editorPrimarySaveButton"
+                aria-label="保存到远端"
+                icon={<SaveOutlined />}
+                loading={activeTab?.saving}
+                disabled={!ready || !activeTab || activeTab.disconnected || !activeDirty}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={save}
+              >
+                {activeDirty ? "保存到远端" : "已同步"}
+              </Button>
+              <span className="detachedEditorControlsDivider" aria-hidden="true" />
+              <Tooltip title={isDark ? "切换至晴空浅色" : "切换至曜石深色"}>
+                <button
+                  type="button"
+                  className="detachedEditorWindowButton"
+                  aria-label={isDark ? "切换至浅色模式" : "切换至深色模式"}
+                  onMouseDown={(event) => event.stopPropagation()}
+                  onClick={toggleMode}
+                >
+                  {isDark ? <SunOutlined /> : <MoonOutlined />}
+                </button>
+              </Tooltip>
               <button type="button" className="detachedEditorWindowButton" aria-label="最小化" title="最小化" onMouseDown={(event) => event.stopPropagation()} onClick={() => void minimizeWindow()}>
                 <MinusOutlined />
+              </button>
+              <button
+                type="button"
+                className="detachedEditorWindowButton"
+                aria-label={windowMaximized ? "还原窗口" : "最大化"}
+                title={windowMaximized ? "还原窗口" : "最大化"}
+                onMouseDown={(event) => event.stopPropagation()}
+                onClick={() => void toggleMaximizeWindow()}
+              >
+                {windowMaximized ? <FullscreenExitOutlined /> : <BorderOutlined />}
               </button>
               <button type="button" className="detachedEditorWindowButton close" aria-label="关闭" title="关闭" onMouseDown={(event) => event.stopPropagation()} onClick={closeWindow}>
                 <CloseOutlined />
               </button>
             </div>
           </header>
-
-          <section className="detachedEditorCommandbar" style={activeSessionStyle}>
-            <div className={`detachedEditorConnectionPill ${activeTab?.disconnected ? "disconnected" : ""}`}>
-              <span className="detachedEditorConnectionDot" />
-              <CloudServerOutlined />
-              <strong>{activeTab?.sessionName || "等待远程会话"}</strong>
-              <span>{activeTab?.disconnected ? "离线" : activeTab ? "已连接" : "未载入"}</span>
-            </div>
-            <div className="detachedEditorBreadcrumb" title={activeTab?.path}>
-              {activeMeta?.segments.map((segment, index) => (
-                <span key={`${segment}-${index}`} className={index === activeMeta.segments.length - 1 ? "current" : undefined}>
-                  {index > 0 && <i>/</i>}
-                  {segment}
-                </span>
-              ))}
-              {!activeMeta && <span className="current">文件编辑器</span>}
-            </div>
-            <Button
-              type="primary"
-              className="editorPrimarySaveButton"
-              aria-label="保存到远端"
-              icon={<SaveOutlined />}
-              loading={activeTab?.saving}
-              disabled={!ready || !activeTab || activeTab.disconnected || !activeDirty}
-              onClick={save}
-            >
-              保存到远端
-            </Button>
-          </section>
 
           <section className={workspaceClassName}>
             <nav className="detachedEditorActivityRail" aria-label="编辑器面板">
@@ -607,24 +641,6 @@ export function EditorWindowApp() {
             )}
 
             <section className="detachedEditorMain">
-              <div className="detachedEditorDocumentBar">
-                {activeMeta ? (
-                  <>
-                    <span className="detachedEditorLanguageBadge">{activeMeta.language.short}</span>
-                    <strong>{activeMeta.language.label}</strong>
-                    <i />
-                    <span>{activeMeta.lineEnding}</span>
-                    <span title="远端读取时已验证编码">{activeMeta.encoding}</span>
-                    <span className="detachedEditorDocumentSpacer" />
-                    <span className={`detachedEditorDocumentState ${activeDirty ? "dirty" : ""}`}>
-                      {activeTab?.saving ? "正在保存…" : activeDirty ? "尚未保存" : "已同步"}
-                    </span>
-                  </>
-                ) : (
-                  <span>等待文件</span>
-                )}
-              </div>
-
               <div className="detachedEditorContent">
                 {!ready ? (
                   <div className="detachedEditorLoading"><Spin /><span>正在载入远程文件…</span></div>
@@ -713,6 +729,8 @@ export function EditorWindowApp() {
             <span className="detachedEditorStatusSpacer" />
             {activeMeta && <>
               <span>{activeMeta.language.label}</span>
+              <span>{activeMeta.encoding}</span>
+              <span>{activeMeta.lineEnding}</span>
               <span>{activeMeta.size}</span>
               <span>{activeMeta.lines} 行</span>
               <span className={activeDirty ? "dirty" : ""}>{activeDirty ? "未保存" : "已同步"}</span>

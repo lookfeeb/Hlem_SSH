@@ -17,8 +17,6 @@
   padding: 0 14px;
   border-top: 1px solid rgba(221, 230, 241, .9);
   background: linear-gradient(180deg, #ffffff 0%, #f3f7fd 100%);
-  backdrop-filter: blur(8px) saturate(140%);
-  -webkit-backdrop-filter: blur(8px) saturate(140%);
   user-select: none;
   position: relative;
 }

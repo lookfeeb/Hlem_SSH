@@ -1428,52 +1428,113 @@
   }
 }
 
-/* ─── Modal 动效 ───────────────────────────────────────────────────────── */
-
-.helm-modal-motion-appear,
-.helm-modal-motion-enter {
-  opacity: 0;
-  transform: translateY(10px) scale(.99);
+/* ─── BackupModal 曜石深色 Obsidian Dark ────────────────────────────────── */
+:root[data-theme="dark"] .backupModal .ant-modal-container,
+:root[data-theme="dark"] .backupModal .ant-modal-content,
+:root[data-theme="dark"] .backupModal .ant-modal-body,
+:root[data-theme="dark"] .backupMain {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
 }
 
-.helm-modal-motion-appear-active,
-.helm-modal-motion-enter-active {
-  opacity: 1;
-  transform: translateY(0) scale(1);
-  transition:
-    opacity 180ms cubic-bezier(.22, 1, .36, 1),
-    transform 180ms cubic-bezier(.22, 1, .36, 1);
+:root[data-theme="dark"] .backupModal .ant-modal-header,
+:root[data-theme="dark"] .backupSidebar {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
 }
 
-.helm-modal-motion-leave {
-  opacity: 1;
-  transform: translateY(0) scale(1);
+:root[data-theme="dark"] .backupModal .ant-modal-close {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
 }
 
-.helm-modal-motion-leave-active {
-  opacity: 0;
-  transform: translateY(8px) scale(.992);
-  transition:
-    opacity 140ms cubic-bezier(.4, 0, .2, 1),
-    transform 140ms cubic-bezier(.4, 0, .2, 1);
+:root[data-theme="dark"] .backupHealthCard,
+:root[data-theme="dark"] .backupMetricCard,
+:root[data-theme="dark"] .backupSecurityNote,
+:root[data-theme="dark"] .backupContentCard,
+:root[data-theme="dark"] .backupAutoControl,
+:root[data-theme="dark"] .backupPathStyleField,
+:root[data-theme="dark"] .backupRecordTableFrame {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
 }
 
-.helm-mask-motion-appear,
-.helm-mask-motion-enter {
-  opacity: 0;
+:root[data-theme="dark"] .backupModalHeaderStatus,
+:root[data-theme="dark"] .backupHealthIcon,
+:root[data-theme="dark"] .backupSecurityNote > span,
+:root[data-theme="dark"] .backupCloudCardTitle > span,
+:root[data-theme="dark"] .backupCloudReadyState,
+:root[data-theme="dark"] .backupRecordsTitle > span,
+:root[data-theme="dark"] .backupRecordStatus,
+:root[data-theme="dark"] .backupModal .backupTargetSegmented.ant-segmented,
+:root[data-theme="dark"] .backupCloudKindSwitch {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
 }
 
-.helm-mask-motion-appear-active,
-.helm-mask-motion-enter-active {
-  opacity: 1;
-  transition: opacity 180ms cubic-bezier(.22, 1, .36, 1);
+:root[data-theme="dark"] .backupModal .backupTargetSegmented .ant-segmented-item-selected,
+:root[data-theme="dark"] .backupCloudKindThumb {
+  background: var(--bg-surface) !important;
+  color: var(--text-primary) !important;
 }
 
-.helm-mask-motion-leave {
-  opacity: 1;
+:root[data-theme="dark"] .backupHealthDivider {
+  background: var(--border) !important;
 }
 
-.helm-mask-motion-leave-active {
-  opacity: 0;
-  transition: opacity 140ms cubic-bezier(.4, 0, .2, 1);
+:root[data-theme="dark"] .backupModal .backupQuickAction.ant-btn,
+:root[data-theme="dark"] .backupModal .backupRecordActionButton.ant-btn {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .backupModal .backupQuickAction.ant-btn:hover:not(:disabled),
+:root[data-theme="dark"] .backupModal .backupRecordActionButton.ant-btn:hover:not(:disabled) {
+  background: var(--bg-overlay) !important;
+  border-color: var(--accent) !important;
+}
+
+:root[data-theme="dark"] .backupRecordTable th {
+  background: var(--bg-overlay) !important;
+  color: var(--text-secondary) !important;
+  border-bottom-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .backupRecordTable,
+:root[data-theme="dark"] .backupRecordTable td {
+  color: var(--text-primary) !important;
+  border-bottom-color: var(--border-light) !important;
+}
+
+:root[data-theme="dark"] .backupRecordTableRow:hover > td {
+  background: var(--bg-hover) !important;
+}
+
+:root[data-theme="dark"] .backupModal .ant-input,
+:root[data-theme="dark"] .backupModal .ant-input-affix-wrapper,
+:root[data-theme="dark"] .backupModal .ant-input-number,
+:root[data-theme="dark"] .backupModal .ant-select-selector {
+  background: #0d1320 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .backupModalHeaderCopy strong,
+:root[data-theme="dark"] .backupHealthCardHead > div > strong,
+:root[data-theme="dark"] .backupHealthRow > strong,
+:root[data-theme="dark"] .backupMetricCard strong,
+:root[data-theme="dark"] .backupTargetCopy strong,
+:root[data-theme="dark"] .backupContentCardHeader strong,
+:root[data-theme="dark"] .backupStandaloneLabel,
+:root[data-theme="dark"] .backupModal .ant-form-item-label > label,
+:root[data-theme="dark"] .backupCloudCardTitle strong,
+:root[data-theme="dark"] .backupPathStyleField strong,
+:root[data-theme="dark"] .backupRecordsTitle strong,
+:root[data-theme="dark"] .backupRecordFileCell strong {
+  color: var(--text-primary) !important;
 }

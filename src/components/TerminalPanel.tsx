@@ -1,12 +1,15 @@
-import { Dropdown, message } from "antd";
+import { DisconnectOutlined, LinkOutlined } from "@ant-design/icons";
+import { Dropdown, Tooltip, message } from "antd";
 import type { MenuProps } from "antd";
 import { FitAddon } from "@xterm/addon-fit";
 import { WebLinksAddon } from "@xterm/addon-web-links";
 import { Terminal as XtermTerminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { appApi } from "../api/appApi";
+import { getTerminalXtermTheme, useAppTheme } from "../app/appTheme";
+import { SPLIT_RESIZE_END_EVENT } from "./SplitPane";
 import { readClipboardText, writeClipboardText } from "../lib/clipboard";
 import { getErrorMessage } from "../lib/configMapping";
 import { useAnimationFrameRegistry } from "../lib/reactLifecycle";
@@ -36,8 +39,10 @@ type AppliedTerminalState = {
 };
 
 function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendData, onResize, onClear, onCwd }: TerminalPanelProps) {
+  const { mode: themeMode } = useAppTheme();
   const [contextMenu, setContextMenu] = useState<{ selectedText: string } | null>(null);
   const [commandInputValue, setCommandInputValue] = useState("");
+  const [followCwd, setFollowCwd] = useState(true);
   const requestSafeAnimationFrame = useAnimationFrameRegistry();
   const commandInputRef = useRef<HTMLInputElement>(null);
   const terminalHostRef = useRef<HTMLDivElement>(null);
@@ -57,8 +62,8 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
   const sendDataRef = useRef(onSendData);
   const resizeRef = useRef(onResize);
   const clearRef = useRef(onClear);
-  const cwdContextRef = useRef({ username: session.username, loginPath: session.loginPath, onCwd });
-  cwdContextRef.current = { username: session.username, loginPath: session.loginPath, onCwd };
+  const cwdContextRef = useRef({ username: session.username, loginPath: session.loginPath, onCwd, followCwd });
+  cwdContextRef.current = { username: session.username, loginPath: session.loginPath, onCwd, followCwd };
   const inputStartedRef = useRef<number | null>(null);
   const pendingConsumptionRef = useRef(new Set<() => void>());
   const terminalAvailable = session.state === "connected" && Boolean(session.terminalId);
@@ -180,28 +185,7 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
       lineHeight: 1.35,
       scrollback,
       macOptionIsMeta: true,
-      theme: {
-        background: "#fbfdff",
-        foreground: "#1f2937",
-        cursor: "#2563eb",
-        selectionBackground: "#bfdbfe",
-        black: "#111827",
-        red: "#dc2626",
-        green: "#047857",
-        yellow: "#b45309",
-        blue: "#2563eb",
-        magenta: "#7c3aed",
-        cyan: "#0891b2",
-        white: "#475569",
-        brightBlack: "#64748b",
-        brightRed: "#ef4444",
-        brightGreen: "#10b981",
-        brightYellow: "#d97706",
-        brightBlue: "#3b82f6",
-        brightMagenta: "#8b5cf6",
-        brightCyan: "#06b6d4",
-        brightWhite: "#0f172a",
-      },
+      theme: getTerminalXtermTheme(themeMode),
     });
     const fitAddon = new FitAddon();
     terminal.loadAddon(fitAddon);
@@ -222,7 +206,9 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
     const promptResize = terminal.onResize(() => promptHighlight.readback());
     const cwdMarker = terminal.parser.registerOscHandler(777, (data) => {
       if (!data.startsWith("cwd=")) return false;
-      cwdContextRef.current.onCwd(data.slice(4));
+      if (cwdContextRef.current.followCwd) {
+        cwdContextRef.current.onCwd(data.slice(4));
+      }
       return true;
     });
     let readbackTimer: ReturnType<typeof setTimeout> | undefined;
@@ -239,6 +225,7 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
         lastCwd = "";
       }
       const context = cwdContextRef.current;
+      if (!context.followCwd) return;
       const cwd = extractPromptCwd(tail, context.username, context.loginPath);
       if (cwd && cwd !== lastCwd) { lastCwd = cwd; context.onCwd(cwd); }
     };
@@ -311,11 +298,18 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
     host.addEventListener("wheel", handleViewportWheel, { passive: true });
     host.addEventListener("pointerdown", handleViewportPointerDown);
 
-    const resizeObserver = new ResizeObserver(() => scheduleTerminalLayout({ refresh: true }));
+    const resizeObserver = new ResizeObserver(() => {
+      // 分割条拖拽期间暂缓终端重算与远端 PTY resize，松手后通过 SPLIT_RESIZE_END_EVENT 一次性适配，避免卡顿。
+      if (document.body.classList.contains("isResizing")) return;
+      scheduleTerminalLayout({ refresh: true });
+    });
+    const handleSplitResizeEnd = () => scheduleTerminalLayout({ refresh: true });
+    window.addEventListener(SPLIT_RESIZE_END_EVENT, handleSplitResizeEnd);
     resizeObserver.observe(host);
     scheduleTerminalLayout({ refresh: true, focus: activeRef.current });
 
     return () => {
+      window.removeEventListener(SPLIT_RESIZE_END_EVENT, handleSplitResizeEnd);
       resizeObserver.disconnect();
       dataDisposable.dispose();
       cwdMarker.dispose();
@@ -352,6 +346,14 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
     if (!terminal) return;
     terminal.options.scrollback = Math.max(500, Math.min(50_000, scrollback));
   }, [scrollback]);
+
+  // 在浏览器绘制前同步更新 xterm 配色方案，确保终端与界面同帧毫秒级瞬切，无半帧残留
+  useLayoutEffect(() => {
+    const terminal = terminalRef.current;
+    if (!terminal) return;
+    terminal.options.theme = getTerminalXtermTheme(themeMode);
+    if (terminal.rows > 0) terminal.refresh(0, terminal.rows - 1);
+  }, [themeMode]);
 
   useEffect(() => {
     rendererRef.current?.update(webglEnabled, active);
@@ -571,6 +573,7 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
         </div>
       </Dropdown>
       <div className="terminalToolbar">
+        <span className="terminalToolbarPrompt" aria-hidden="true">&gt;_</span>
         <input
           ref={commandInputRef}
           className="terminalToolbarInput"
@@ -585,6 +588,17 @@ function TerminalPanelView({ session, active, scrollback, webglEnabled, onSendDa
           onChange={(event) => setCommandInputValue(event.currentTarget.value)}
           onKeyDown={handleCommandInputKeyDown}
         />
+        <Tooltip title={followCwd ? "文件列表自动跟随终端当前目录" : "文件列表目录已锁定，不跟随终端切换"}>
+          <button
+            type="button"
+            className={`terminalFollowToggle${followCwd ? " is-active" : ""}`}
+            aria-pressed={followCwd}
+            onClick={() => setFollowCwd((prev) => !prev)}
+          >
+            {followCwd ? <LinkOutlined /> : <DisconnectOutlined />}
+            <span>{followCwd ? "跟随目录" : "目录锁定"}</span>
+          </button>
+        </Tooltip>
       </div>
     </section>
   );

@@ -2,9 +2,13 @@ import { Suspense, lazy, useLayoutEffect } from "react";
 import ReactDOM from "react-dom/client";
 import "antd/dist/reset.css";
 import "./styles.css";
+import { initAppTheme } from "./app/themeMode";
 const App = lazy(() => import("./App"));
 import { ErrorBoundary } from "./components/shared/ErrorBoundary";
 import { recordStartupPhase, showMainWindow } from "./lib/startup";
+
+// 在 React 首次挂载前同步恢复持久化的主题模式，避免白屏闪烁
+initAppTheme();
 
 const isEditorWindow = new URLSearchParams(window.location.search).has("editorWindow");
 const isLogWindow = new URLSearchParams(window.location.search).has("logWindow");

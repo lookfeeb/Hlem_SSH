@@ -65,10 +65,16 @@
   min-height: 0;
   height: 100%;
   min-width: 0;
-  overflow: auto;
-  padding: 6px 6px 8px;
+  /* 常规目录规模启用浏览器原生平滑滚动，滚轮与触控板更丝滑，且仅保留单一纤细滚动条 */
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  padding: 6px 6px 8px;
+  /* 透出父容器 .pathTree 语义背景并禁用慢速背景过渡，避免主题切换时残留旧底色 */
+  background: transparent !important;
+  transition: none !important;
 }
 
 .pathTreeList::-webkit-scrollbar {
@@ -80,60 +86,14 @@
 }
 
 .pathTreeList::-webkit-scrollbar-thumb {
-  border-radius: 10px;
-  background: #cbd5e1;
+  border-radius: 999px;
+  background: var(--scrollbar-thumb);
 }
 
-.pathTree .ant-tree-list {
-  min-width: 0;
-  overflow: visible !important;
-  height: auto !important;
+.pathTreeList::-webkit-scrollbar-thumb:hover {
+  background: var(--scrollbar-thumb-hover);
 }
 
-.pathTree .ant-tree-list-holder {
-  min-width: 0;
-  overflow: visible !important;
-  max-height: none !important;
-}
-
-.pathTree .ant-tree-treenode {
-  display: flex;
-  align-items: center;
-  width: auto;
-  max-width: 100%;
-  box-sizing: border-box;
-  min-height: 30px;
-  margin: 1px 0;
-  padding: 0 6px;
-  border-radius: 7px;
-  transition: background .16s, color .16s;
-}
-
-.pathTree .ant-tree-treenode:hover,
-.pathTree .ant-tree-treenode:has(.ant-tree-node-selected) {
-  background: var(--accent-dim);
-}
-
-.pathTree .ant-tree-treenode:hover .ant-tree-node-content-wrapper,
-.pathTree .ant-tree-treenode:has(.ant-tree-node-selected) .ant-tree-node-content-wrapper {
-  color: var(--accent) !important;
-}
-
-.pathTree .ant-tree-switcher {
-  display: inline-flex !important;
-  align-items: center;
-  justify-content: center;
-  width: 28px !important;
-  min-width: 28px !important;
-  height: 28px;
-  line-height: 28px !important;
-  color: #64748b;
-  font-size: 10px;
-  opacity: 1 !important;
-  background: transparent !important;
-  padding: 0 !important;
-  margin: 0 !important;
-}
 
 .pathTreeChevron {
   position: relative;
@@ -157,61 +117,6 @@
   transform: translate(-50%, -50%) rotate(-45deg);
   transform-origin: center;
 }
-
-.pathTree .ant-tree-switcher_open .pathTreeChevron::before {
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-
-.pathTree .ant-tree-switcher-noop .pathTreeChevron {
-  display: none;
-}
-
-.pathTree .ant-tree-indent {
-  display: inline-flex !important;
-  align-items: center;
-}
-
-.pathTree .ant-tree-indent-unit {
-  width: 18px !important;
-  min-width: 18px !important;
-}
-
-.pathTree .ant-tree-node-content-wrapper {
-  flex: 1 1 auto;
-  min-width: 0;
-  max-width: none;
-  min-height: 28px;
-  padding-inline: 2px 6px !important;
-  border-radius: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: transparent !important;
-  color: var(--text-secondary) !important;
-}
-
-.pathTree .ant-tree-node-content-wrapper:hover,
-.pathTree .ant-tree-node-selected {
-  background: transparent !important;
-}
-
-.pathTree .ant-tree-iconEle {
-  display: inline-flex;
-  align-items: center;
-  color: var(--warning);
-  flex: 0 0 auto;
-}
-
-.pathTree .ant-tree-title {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pathTree .ant-tree-node-selected {
-  color: var(--accent) !important;
-}
-
 
 /* ─── File column name header with path hint ────────────────────────────── */
 .fileColumnNameHeader {

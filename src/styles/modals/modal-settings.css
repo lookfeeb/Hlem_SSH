@@ -1213,3 +1213,225 @@
     transition: none !important;
   }
 }
+
+
+/* ─── HelM Next 外观与主题切换卡片 ──────────────────────────────────────── */
+.settingsPanelIcon.is-appearance {
+  background: linear-gradient(135deg, rgba(37, 99, 235, 0.14), rgba(99, 102, 241, 0.14));
+  color: var(--accent);
+}
+
+.settingsThemeGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.settingsThemeCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1.5px solid var(--border);
+  background: var(--bg-raised);
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.16s ease, background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.settingsThemeCard:hover {
+  border-color: var(--accent);
+  background: var(--bg-surface);
+}
+
+.settingsThemeCard.is-selected {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.settingsThemePreview {
+  width: 58px;
+  height: 40px;
+  flex: 0 0 58px;
+  border-radius: 7px;
+  padding: 4px;
+  display: grid;
+  grid-template-columns: 14px 1fr;
+  gap: 4px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+}
+
+.settingsThemePreview-light {
+  background: #eef2f7;
+}
+
+.settingsThemePreview-light .previewSidebar,
+.settingsThemePreview-light .previewTop,
+.settingsThemePreview-light .previewBottom {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.settingsThemePreview-dark {
+  background: #0b0f17;
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+.settingsThemePreview-dark .previewSidebar,
+.settingsThemePreview-dark .previewTop,
+.settingsThemePreview-dark .previewBottom {
+  background: #171f30;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+.settingsThemePreview .previewSidebar {
+  display: block;
+  border-radius: 3px;
+}
+
+.settingsThemePreview .previewMain {
+  display: grid;
+  grid-template-rows: 1fr 1fr;
+  gap: 3px;
+}
+
+.settingsThemePreview .previewTop,
+.settingsThemePreview .previewBottom {
+  display: block;
+  border-radius: 3px;
+}
+
+.settingsThemeMeta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.settingsThemeMeta strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.settingsThemeMeta small {
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+/* ─── SettingsModal 曜石深色 Obsidian Dark ──────────────────────────────── */
+:root[data-theme="dark"] .settingsModal .ant-modal-container,
+:root[data-theme="dark"] .settingsModal .ant-modal-content,
+:root[data-theme="dark"] .settingsModal .ant-modal-body,
+:root[data-theme="dark"] .settingsModalWorkspace {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .settingsModal .ant-modal-header,
+:root[data-theme="dark"] .settingsModalSidebar,
+:root[data-theme="dark"] .settingsModalFooter {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .settingsModal .ant-modal-close {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .settingsModal .ant-modal-close:hover {
+  background: var(--accent-dim) !important;
+  color: var(--accent-hover) !important;
+}
+
+:root[data-theme="dark"] .settingsOverviewCard,
+:root[data-theme="dark"] .settingsWorkspacePanel,
+:root[data-theme="dark"] .settingsSidebarSection,
+:root[data-theme="dark"] .settingsSecurityNote,
+:root[data-theme="dark"] .settingsProxyToggle,
+:root[data-theme="dark"] .settingsProxyRuntime,
+:root[data-theme="dark"] .settingsProxyNote {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .settingsOverviewRoute,
+:root[data-theme="dark"] .settingsOverviewHead > span,
+:root[data-theme="dark"] .settingsSidebarStep,
+:root[data-theme="dark"] .settingsPanelBadge,
+:root[data-theme="dark"] .settingsModalHeaderStatus,
+:root[data-theme="dark"] .settingsProxyRuntimeIcon {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .settingsOverviewDivider {
+  background: var(--border) !important;
+}
+
+:root[data-theme="dark"] .settingsModal .ant-modal-title {
+  background: none !important;
+  -webkit-text-fill-color: var(--text-primary) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .settingsModal .settingsShortcutCard.ant-btn,
+:root[data-theme="dark"] .settingsShortcutGrid .ant-btn {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+  box-shadow: none !important;
+}
+
+:root[data-theme="dark"] .settingsModal .settingsShortcutCard.ant-btn:hover,
+:root[data-theme="dark"] .settingsModal .settingsShortcutCard.ant-btn:focus-visible,
+:root[data-theme="dark"] .settingsShortcutGrid .ant-btn:hover,
+:root[data-theme="dark"] .settingsShortcutGrid .ant-btn:focus {
+  background: var(--bg-overlay) !important;
+  border-color: var(--accent) !important;
+  color: #f8fafc !important;
+}
+
+:root[data-theme="dark"] .settingsShortcutGrid .ant-btn .ant-btn-icon,
+:root[data-theme="dark"] .settingsShortcutIcon {
+  background: rgba(59, 130, 246, 0.16) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .settingsModalTitleCopy strong,
+:root[data-theme="dark"] .settingsOverviewHead strong,
+:root[data-theme="dark"] .settingsOverviewRow > strong,
+:root[data-theme="dark"] .settingsSidebarSection strong,
+:root[data-theme="dark"] .settingsPanelHeading strong,
+:root[data-theme="dark"] .settingsShortcutCopy strong,
+:root[data-theme="dark"] .settingsProxyToggle strong,
+:root[data-theme="dark"] .settingsProxyRuntime strong,
+:root[data-theme="dark"] .settingsModal .settingsProxyForm .ant-form-item-label > label {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .settingsModal .settingsProxyForm .ant-input,
+:root[data-theme="dark"] .settingsModal .settingsProxyForm .ant-input-number,
+:root[data-theme="dark"] .settingsModal .settingsProxyForm .ant-select:not(.ant-select-customize-input),
+:root[data-theme="dark"] .settingsModal .settingsProxyForm .ant-select-selector {
+  background: #0d1320 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .settingsModal .settingsFooterActions .ant-btn-default {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}

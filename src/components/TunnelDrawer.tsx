@@ -22,7 +22,7 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { App as AntdApp, Button, Form, Input, InputNumber, Modal, Segmented, Select, Tooltip } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { writeClipboardText } from "../lib/clipboard";
 import { getErrorMessage } from "../lib/configMapping";
 import { formatElapsedSince } from "../lib/duration";
@@ -48,7 +48,7 @@ type TunnelModalState =
 type TunnelView = "templates" | "running";
 type TunnelTypeFilter = "all" | TunnelInput["forwardType"];
 
-export function TunnelDrawer({
+export const TunnelDrawer = memo(function TunnelDrawer({
   open,
   sessions,
   tunnels,
@@ -497,7 +497,6 @@ export function TunnelDrawer({
         onCancel={onClose}
         width={1120}
         footer={null}
-        destroyOnHidden
         centered
       >
         <div className="tunnelLayout">
@@ -666,7 +665,16 @@ export function TunnelDrawer({
       />
     </>
   );
-}
+}, (prev, next) => {
+  // 隧道弹窗关闭状态下直接跳过重渲染
+  if (!prev.open && !next.open) return true;
+  return (
+    prev.open === next.open
+    && prev.sessions === next.sessions
+    && prev.tunnels === next.tunnels
+    && prev.forwards === next.forwards
+  );
+});
 
 function TunnelConfigModal({
   state,

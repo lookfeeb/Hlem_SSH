@@ -1,49 +1,111 @@
-/* ─── Design Tokens ─────────────────────────────────────────────────────── */
+/* ─── HelM Next Design Tokens (晴空浅色 Porcelain Light + 曜石深色 Obsidian Dark) ─── */
 :root {
-  /* 基础背景：柔和冷色渐变 + 微弱蓝紫氛围 */
-  --bg-base:      #eef2f9;
+  color-scheme: light;
+
+  /* 表面层级 */
+  --bg-base:      #eef2f7;
   --bg-surface:   #ffffff;
-  --bg-raised:    #f6f9fd;
-  --bg-overlay:   #eef3fb;
+  --bg-raised:    #f7f9fc;
+  --bg-overlay:   #edf2f8;
   --bg-hover:     rgba(37, 99, 235, 0.06);
+  --bg-active:    rgba(37, 99, 235, 0.11);
 
-  /* 边框 */
-  --border:       #dde6f1;
-  --border-light: #ecf1f7;
-  --border-strong:#cfdaea;
+  /* 边框体系 */
+  --border:        rgba(15, 23, 42, 0.09);
+  --border-light:  rgba(15, 23, 42, 0.055);
+  --border-strong: rgba(15, 23, 42, 0.16);
 
-  /* 文字 */
-  --text-primary:   #0b1220;
-  --text-secondary: #44546c;
-  --text-muted:     #8898ad;
+  /* 文字层级 */
+  --text-primary:   #0f172a;
+  --text-secondary: #475569;
+  --text-muted:     #8392a5;
 
-  /* 品牌与状态色：更明亮，带紫蓝渐变备用 */
-  --accent:       #3b82f6;
-  --accent-2:     #6366f1;
-  --accent-hover: #2563eb;
-  --accent-dim:   rgba(59, 130, 246, 0.08);
+  /* 品牌与状态色 */
+  --accent:       #2563eb;
+  --accent-2:     #4f46e5;
+  --accent-hover: #1d4ed8;
+  --accent-dim:   rgba(37, 99, 235, 0.09);
   --accent-light: #e8f1ff;
-  --accent-grad:  linear-gradient(135deg, #3b82f6 0%, #6366f1 50%, #8b5cf6 100%);
-  --success:      #10b981;
-  --warning:      #f59e0b;
-  --danger:       #ef4444;
-  --danger-grad:  linear-gradient(135deg, #ef4444 0%, #f97316 100%);
+  --accent-grad:  linear-gradient(135deg, #2563eb 0%, #4f46e5 100%);
+  --success:      #059669;
+  --success-soft: rgba(5, 150, 105, 0.10);
+  --warning:      #d97706;
+  --warning-soft: rgba(217, 119, 6, 0.12);
+  --danger:       #dc2626;
+  --danger-soft:  rgba(220, 38, 38, 0.10);
+  --danger-grad:  linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+
+  /* 终端与代码表面 */
+  --term-bg:      #fbfdff;
+  --term-header:  #f7f9fc;
+  --term-prompt:  #047857;
+  --term-input:   #1d4ed8;
+  --code-bg:      #f4f7fb;
+  --code-border:  rgba(15, 23, 42, 0.08);
+  --scrollbar-thumb:       rgba(100, 116, 139, 0.28);
+  --scrollbar-thumb-hover: rgba(71, 85, 105, 0.45);
 
   /* 圆角与阴影 */
-  --radius-sm: 8px;
+  --radius-sm: 6px;
   --radius:    10px;
   --radius-lg: 14px;
   --radius-xl: 18px;
 
-  --shadow:    0 4px 12px -4px rgba(15, 23, 42, 0.10), 0 2px 4px -2px rgba(15, 23, 42, 0.06);
+  --shadow:      0 4px 14px -4px rgba(15, 23, 42, 0.08), 0 1px 3px rgba(15, 23, 42, 0.04);
+  --shadow-lg:   0 22px 46px -12px rgba(15, 23, 42, 0.20), 0 10px 18px -10px rgba(15, 23, 42, 0.10);
+  --shadow-glow: 0 8px 22px -8px rgba(37, 99, 235, 0.40);
 
-  --shadow-lg: 0 24px 48px -12px rgba(15, 23, 42, 0.22), 0 12px 18px -10px rgba(15, 23, 42, 0.12);
-  --shadow-glow:0 8px 24px -8px rgba(99, 102, 241, 0.45);
-  --connection-sidebar-width: 300px;
+  /* 工作区几何尺寸 */
+  --connection-sidebar-width: 288px;
   --sidebar-width: calc(var(--workspace-padding) + var(--connection-sidebar-width));
-  --telemetry-sidebar-width: 280px;
+  --telemetry-sidebar-width: 276px;
   --workspace-padding: 8px;
   --workspace-gap: 8px;
 }
 
+/* ─── 曜石深色 Obsidian Dark（四层深空曜石质感） ──────────────────────────── */
+:root[data-theme="dark"] {
+  color-scheme: dark;
 
+  --bg-base:      #090d16;
+  --bg-surface:   #0f1523;
+  --bg-raised:    #141c2e;
+  --bg-overlay:   #1b263d;
+  --bg-hover:     rgba(59, 130, 246, 0.10);
+  --bg-active:    rgba(59, 130, 246, 0.18);
+
+  --border:        rgba(148, 163, 184, 0.12);
+  --border-light:  rgba(148, 163, 184, 0.07);
+  --border-strong: rgba(148, 163, 184, 0.22);
+
+  --text-primary:   #eef2f9;
+  --text-secondary: #9aa7bd;
+  --text-muted:     #64748b;
+
+  --accent:       #3b82f6;
+  --accent-2:     #6366f1;
+  --accent-hover: #60a5fa;
+  --accent-dim:   rgba(59, 130, 246, 0.15);
+  --accent-light: rgba(59, 130, 246, 0.20);
+  --accent-grad:  linear-gradient(135deg, #3b82f6 0%, #6366f1 100%);
+  --success:      #10b981;
+  --success-soft: rgba(16, 185, 129, 0.15);
+  --warning:      #f59e0b;
+  --warning-soft: rgba(245, 158, 11, 0.16);
+  --danger:       #ef4444;
+  --danger-soft:  rgba(239, 68, 68, 0.16);
+  --danger-grad:  linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
+
+  --term-bg:      #0b101b;
+  --term-header:  #121929;
+  --term-prompt:  #34d399;
+  --term-input:   #60a5fa;
+  --code-bg:      #0b101b;
+  --code-border:  rgba(148, 163, 184, 0.14);
+  --scrollbar-thumb:       rgba(148, 163, 184, 0.20);
+  --scrollbar-thumb-hover: rgba(148, 163, 184, 0.36);
+
+  --shadow:      0 8px 24px -8px rgba(0, 0, 0, 0.52), 0 1px 3px rgba(0, 0, 0, 0.32);
+  --shadow-lg:   0 28px 60px -14px rgba(0, 0, 0, 0.72), 0 10px 24px -10px rgba(0, 0, 0, 0.50);
+  --shadow-glow: 0 8px 24px -8px rgba(59, 130, 246, 0.50);
+}

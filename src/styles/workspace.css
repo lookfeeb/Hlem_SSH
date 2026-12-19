@@ -23,8 +23,6 @@
   padding: 0 12px;
   border-top: 1px solid rgba(226, 232, 240, 0.9);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.96) 0%, rgba(246, 249, 252, 0.96) 100%);
-  backdrop-filter: blur(10px) saturate(130%);
-  -webkit-backdrop-filter: blur(10px) saturate(130%);
   color: var(--text-secondary, #44546c);
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   font-size: 10.5px;
@@ -330,8 +328,6 @@
   border-right: 1px solid rgba(221, 230, 241, .6);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, .96) 0%, rgba(244, 247, 252, .94) 100%);
-  backdrop-filter: blur(12px) saturate(140%);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
   overscroll-behavior: contain;
   scrollbar-width: none;
   -ms-overflow-style: none;
@@ -431,22 +427,32 @@
   display: grid;
   grid-template-rows: auto auto minmax(0, 1fr);
   gap: 10px;
-  width: 344px;
-  max-width: calc(100vw - 56px);
-  /* Leave room for the title, arrow and trigger on either side of the viewport. */
-  max-height: min(440px, max(180px, calc(50dvh - 96px)));
+  width: 332px;
+  max-width: calc(100vw - 48px);
+  /* 预留上下触发按钮与视口安全距离 */
+  max-height: min(420px, max(200px, calc(56dvh - 88px)));
 }
 
 .networkInterfacesList {
   display: grid;
   grid-auto-rows: max-content;
-  gap: 8px;
+  gap: 7px;
   min-height: 0;
+  padding-right: 2px;
   overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior-y: contain;
   scrollbar-width: thin;
-  scrollbar-color: #cbd5e1 transparent;
+  scrollbar-color: rgba(148, 163, 184, 0.45) transparent;
+}
+
+.networkInterfacesList::-webkit-scrollbar {
+  width: 5px;
+}
+
+.networkInterfacesList::-webkit-scrollbar-thumb {
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.42);
 }
 
 .networkInterfacesList:focus-visible {
@@ -455,20 +461,31 @@
   border-radius: 10px;
 }
 
+.networkInterfacesPopover {
+  --antd-arrow-background-color: #ffffff;
+}
+
 .networkInterfacesPopover .ant-popover-container {
   overflow: hidden;
-  padding: 14px;
-  border: 1px solid #e2e8f0;
+  padding: 0;
+  border: 1px solid var(--border);
   border-radius: 14px;
-  background: #fff;
-  box-shadow: 0 12px 36px -10px rgba(15, 23, 42, .2), 0 2px 8px rgba(15, 23, 42, .04);
+  background: #ffffff;
+  box-shadow: 0 18px 42px -14px rgba(15, 23, 42, 0.22), 0 4px 12px rgba(15, 23, 42, 0.05);
 }
 
 .networkInterfacesPopover .ant-popover-title {
-  margin: 0 0 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border-light);
+  background: linear-gradient(180deg, #ffffff 0%, #f8fafd 100%);
   color: var(--text-primary);
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 700;
+}
+
+.networkInterfacesPopover .ant-popover-content {
+  padding: 12px 14px 14px;
 }
 
 .networkInterfacesTitle,
@@ -476,28 +493,36 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 10px;
   min-width: 0;
 }
 
 .networkInterfacesTitle > span:first-child {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
 }
 
-.networkInterfacesTitle .anticon {
+.networkInterfacesTitleIcon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--accent-dim);
   color: var(--accent);
-  font-size: 14px;
+  font-size: 13px;
 }
 
 .networkInterfacesCount {
-  padding: 2px 8px;
-  border-radius: 6px;
-  background: #f1f5f9;
+  padding: 2px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--bg-raised);
   color: var(--text-secondary);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .networkInterfacesSummary {
@@ -508,85 +533,142 @@
 
 .networkInterfaceSummaryItem {
   display: grid;
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
-  padding: 12px;
+  padding: 10px 12px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: 11px;
 }
 
 .networkInterfaceSummaryLabel {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   color: var(--text-secondary);
   font-size: 11px;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
+}
+
+.networkInterfaceSummaryIcon {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  font-size: 10px;
 }
 
 .networkInterfaceSummaryItem strong {
   overflow: hidden;
   color: var(--text-primary);
-  font-size: 20px;
+  font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  font-size: 18px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
   line-height: 1.2;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .networkInterfaceSummaryUpload {
-  border-color: #d1fae5;
-  background: linear-gradient(135deg, #ecfdf5, #f6fefa);
+  border-color: rgba(16, 185, 129, 0.24);
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.09) 0%, rgba(20, 184, 166, 0.03) 100%);
+}
+
+.networkInterfaceSummaryUpload .networkInterfaceSummaryIcon {
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
 }
 
 .networkInterfaceSummaryDownload {
-  border-color: #dbeafe;
-  background: linear-gradient(135deg, #eff6ff, #f8fbff);
+  border-color: rgba(59, 130, 246, 0.24);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.09) 0%, rgba(99, 102, 241, 0.03) 100%);
 }
 
-.networkInterfaceSummaryUpload .anticon,
+.networkInterfaceSummaryDownload .networkInterfaceSummaryIcon {
+  background: rgba(59, 130, 246, 0.16);
+  color: #2563eb;
+}
+
 .networkInterfaceUpload > span {
   color: #059669;
 }
 
-.networkInterfaceSummaryDownload .anticon,
 .networkInterfaceDownload > span {
   color: #2563eb;
 }
 
 .networkInterfacesListHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   margin-top: 2px;
+  padding: 0 2px;
   color: var(--text-muted);
-  font-size: 10px;
-  font-weight: 500;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.networkInterfacesActiveMeta {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.networkInterfacesActiveMeta.is-active {
+  color: #059669;
 }
 
 .networkInterfaceRow {
   display: grid;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
-  padding: 12px;
-  border: 1px solid #e8eef5;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
   border-radius: 10px;
-  background: #fff;
+  background: #ffffff;
+  transition: border-color 0.15s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.networkInterfaceRow:hover {
+  border-color: rgba(59, 130, 246, 0.35);
+  background: #fbfdff;
+  box-shadow: 0 4px 12px -8px rgba(37, 99, 235, 0.24);
+}
+
+.networkInterfaceRow.is-primary {
+  border-color: rgba(59, 130, 246, 0.38);
+  background: linear-gradient(135deg, rgba(59, 130, 246, 0.05) 0%, #ffffff 100%);
+}
+
+.networkInterfaceRow.is-idle {
+  opacity: 0.78;
+}
+
+.networkInterfaceRow.is-idle:hover {
+  opacity: 1;
 }
 
 .networkInterfaceIdentity {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
 }
 
-.networkInterfaceIdentity > .anticon {
-  flex: 0 0 auto;
-  padding: 5px;
-  border-radius: 6px;
-  background: #f1f5f9;
-  color: #64748b;
-  font-size: 12px;
+.networkInterfaceDot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 7px;
+  border-radius: 50%;
+  background: #cbd5e1;
+}
+
+.networkInterfaceDot.is-active {
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
 }
 
 .networkInterfaceName {
@@ -594,67 +676,80 @@
   overflow: hidden;
   color: var(--text-primary);
   font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace;
-  font-size: 12px;
+  font-size: 12.5px;
   font-weight: 700;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.networkInterfacePrimaryBadge {
+  flex: 0 0 auto;
+  padding: 0 5px;
+  border-radius: 4px;
+  background: var(--accent-dim);
+  color: var(--accent);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 16px;
 }
 
 .networkInterfaceSpeed {
   display: inline-flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 5px;
-  padding: 3px 7px;
-  border-radius: 5px;
-  background: #f8fafc;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
   color: var(--text-secondary);
+  font-family: 'JetBrains Mono', Consolas, monospace;
   font-size: 10px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.networkInterfaceSpeed > span {
-  color: var(--text-muted);
-  font-weight: 400;
 }
 
 .networkInterfaceMetrics {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
   min-width: 0;
-  padding-top: 10px;
-  border-top: 1px solid #f1f5f9;
 }
 
 .networkInterfaceRate {
-  display: grid;
-  gap: 5px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
   min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--bg-raised);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
-}
-
-.networkInterfaceRate + .networkInterfaceRate {
-  padding-left: 14px;
-  border-left: 1px solid #f1f5f9;
 }
 
 .networkInterfaceRate > span {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 10px;
+  gap: 4px;
+  font-size: 10.5px;
+  font-weight: 600;
 }
 
 .networkInterfaceRate > strong {
   overflow: hidden;
   color: var(--text-primary);
-  font-size: 13px;
-  font-weight: 600;
-  line-height: 1.3;
+  font-family: 'JetBrains Mono', 'Fira Code', Consolas, monospace;
+  font-size: 12px;
+  font-weight: 650;
+  line-height: 1.2;
   text-overflow: ellipsis;
+}
+
+.networkInterfaceRate.is-zero > strong {
+  color: var(--text-muted);
+  font-weight: 500;
 }
 
 .networkInterfacesEmpty {
@@ -767,8 +862,6 @@
   border: 1px solid rgba(226, 232, 240, 0.85);
   border-radius: 8px;
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.95) 0%, rgba(246, 249, 252, 0.95) 100%);
-  backdrop-filter: blur(12px) saturate(140%);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
   box-shadow: 0 18px 40px -28px rgba(15, 23, 42, .32);
 }
 
@@ -1196,7 +1289,6 @@
     0 4px 18px -4px rgba(15, 23, 42, 0.04),
     0 2px 4px -2px rgba(15, 23, 42, 0.02),
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(10px);
   transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.22s, box-shadow 0.22s;
 }
 
@@ -1351,7 +1443,6 @@
     0 4px 18px -4px rgba(15, 23, 42, 0.04),
     0 2px 4px -2px rgba(15, 23, 42, 0.02),
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(10px);
   transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), border-color 0.22s, box-shadow 0.22s;
 }
 

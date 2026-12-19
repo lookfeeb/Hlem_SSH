@@ -14,7 +14,7 @@ import {
   StarOutlined,
 } from "@ant-design/icons";
 import { Button, Input, Modal, Tooltip, message } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import {
   normalizeCollapsedConnectionSectionIds,
   shouldPersistConnectionSectionId,
@@ -55,7 +55,7 @@ type SessionSection = {
 
 const MAX_RECENT_SESSIONS = 10;
 
-export function ConnectionSidebar({
+export const ConnectionSidebar = memo(function ConnectionSidebar({
   sessions,
   groups,
   activeSessionId,
@@ -93,9 +93,15 @@ export function ConnectionSidebar({
   }, [persistedCollapsedKey]);
 
   const sections = useMemo<SessionSection[]>(() => {
+    const groupNameById = new Map(groups.map((group) => [group.id, group.name || ""]));
     const matchedSessions = query
       ? sessions.filter((session) =>
-          [session.name, session.host, session.username].some((value) => value.toLowerCase().includes(query)),
+          [
+            session.name,
+            session.host,
+            session.username,
+            session.groupId ? groupNameById.get(session.groupId) ?? "" : "",
+          ].some((value) => value.toLowerCase().includes(query)),
         )
       : sessions;
 
@@ -236,7 +242,7 @@ export function ConnectionSidebar({
           <strong>连接管理</strong>
           <Input
             className="connectionSearchInput"
-            placeholder="搜索主机或用户名"
+            placeholder="搜索主机、用户名或分组"
             prefix={<SearchOutlined />}
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
@@ -397,7 +403,13 @@ export function ConnectionSidebar({
       </div>
     </aside>
   );
-}
+}, (prev, next) => (
+  prev.sessions === next.sessions
+  && prev.groups === next.groups
+  && prev.activeSessionId === next.activeSessionId
+  && prev.connectingSessionIds === next.connectingSessionIds
+  && prev.collapsedSectionIds === next.collapsedSectionIds
+));
 
 function sessionState(session: RemoteSession, connectingSessionIds: ReadonlySet<string>): ConnectionState {
   return connectingSessionIds.has(session.id) ? "connecting" : session.state;

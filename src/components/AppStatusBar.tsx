@@ -1,5 +1,5 @@
 import { CodeOutlined, FolderOpenOutlined, LinkOutlined } from "@ant-design/icons";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useEffect, useMemo, useState } from "react";
 import { writeClipboardText } from "../lib/clipboard";
 import { formatElapsedSince } from "../lib/duration";
 import { useMountedRef, useTimeoutRegistry } from "../lib/reactLifecycle";
@@ -11,7 +11,7 @@ interface AppStatusBarProps {
   connectingSessionIds: ReadonlySet<string>;
 }
 
-export function AppStatusBar({ activeSession, sessions, connectingSessionIds }: AppStatusBarProps) {
+export const AppStatusBar = memo(function AppStatusBar({ activeSession, sessions, connectingSessionIds }: AppStatusBarProps) {
   const [now, setNow] = useState(() => Date.now());
   const [copied, setCopied] = useState(false);
   const mountedRef = useMountedRef();
@@ -92,4 +92,4 @@ export function AppStatusBar({ activeSession, sessions, connectingSessionIds }: 
       </div>
     </footer>
   );
-}
+});

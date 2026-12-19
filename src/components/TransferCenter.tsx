@@ -9,9 +9,10 @@ import {
   StopOutlined,
   UploadOutlined,
 } from "@ant-design/icons";
-import { App as AntdApp, Button, Drawer, Empty, Progress, Space, Tooltip } from "antd";
-import { useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { App as AntdApp, Button, Drawer, Empty, Space, Tooltip } from "antd";
+import { memo, useEffect, useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { appApi } from "../api/appApi";
+import { useAppTheme } from "../app/themeMode";
 import { getErrorMessage } from "../lib/configMapping";
 import { formatBeijingDateTime, formatBytes } from "../lib/format";
 import {
@@ -59,7 +60,11 @@ interface TransferCenterProps {
   onUploadFiles: (localPaths: string[]) => void;
 }
 
-export function TransferCenter({
+type TransferFilterKey = "all" | "active" | "failed" | "save" | "backup";
+const INITIAL_VISIBLE_RECORDS = 24;
+const LOAD_MORE_STEP = 24;
+
+export const TransferCenter = memo(function TransferCenter({
   open,
   transfers,
   sessions,
@@ -81,7 +86,10 @@ export function TransferCenter({
   onOpenDir,
 }: TransferCenterProps) {
   const { message, modal } = AntdApp.useApp();
+  const { isDark } = useAppTheme();
   const total = transfers.length + saveRecords.length + backupRecords.length;
+  const [filterKey, setFilterKey] = useState<TransferFilterKey>("all");
+  const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE_RECORDS);
   const [localPathExistsByTransferId, setLocalPathExistsByTransferId] = useState<LocalPathExistsMap>({});
   const [clearing, setClearing] = useState(false);
   const mountedRef = useRef(true);
@@ -95,8 +103,14 @@ export function TransferCenter({
     mountedRef.current = false;
   }, []);
   useEffect(() => {
-    if (!open) setClearing(false);
+    if (!open) {
+      setClearing(false);
+    }
   }, [open]);
+
+  useEffect(() => {
+    setVisibleCount(INITIAL_VISIBLE_RECORDS);
+  }, [filterKey]);
   const sessionLookup = useMemo<TransferSessionLookup>(() => {
     const bySessionId = new Map<string, RemoteSession>();
     const bySftpId = new Map<string, RemoteSession>();
@@ -159,34 +173,38 @@ export function TransferCenter({
         disposed = true;
       };
     }
-    void Promise.all(
-      toCheck.map(async (target) => ({
-        target,
-        exists: await appApi.localPathExists(target.localPath),
-      })),
-    )
-      .then((results) => {
-        if (disposed) return;
-        for (const { target, exists } of results) {
-          localPathCheckedRef.current.set(target.transferId, {
-            path: target.localPath,
-            status: target.status,
-            updatedAt: target.updatedAt,
-            exists,
-          });
-        }
-        const snapshot: Record<string, boolean> = {};
-        for (const target of targets) {
-          const cached = localPathCheckedRef.current.get(target.transferId);
-          if (cached) snapshot[target.transferId] = cached.exists;
-        }
-        setLocalPathExistsByTransferId(snapshot);
-      })
-      .catch((error) => {
-        console.warn("[helm] failed to check local transfer paths:", getErrorMessage(error));
-      });
+    const timer = window.setTimeout(() => {
+      if (disposed) return;
+      void Promise.all(
+        toCheck.map(async (target) => ({
+          target,
+          exists: await appApi.localPathExists(target.localPath),
+        })),
+      )
+        .then((results) => {
+          if (disposed) return;
+          for (const { target, exists } of results) {
+            localPathCheckedRef.current.set(target.transferId, {
+              path: target.localPath,
+              status: target.status,
+              updatedAt: target.updatedAt,
+              exists,
+            });
+          }
+          const snapshot: Record<string, boolean> = {};
+          for (const target of targets) {
+            const cached = localPathCheckedRef.current.get(target.transferId);
+            if (cached) snapshot[target.transferId] = cached.exists;
+          }
+          setLocalPathExistsByTransferId(snapshot);
+        })
+        .catch((error) => {
+          console.warn("[helm] failed to check local transfer paths:", getErrorMessage(error));
+        });
+    }, 180);
     return () => {
       disposed = true;
+      window.clearTimeout(timer);
     };
   }, [localPathCheckKey, open]);
 
@@ -269,14 +287,77 @@ export function TransferCenter({
     });
   }
 
+  const filterCounts = useMemo(() => {
+    const activeCount = transfers.filter(isActiveTransfer).length
+      + saveRecords.filter((item) => item.status === "saving").length;
+    const failedCount = transfers.filter((item) => item.status === "failed" || item.status === "canceled").length
+      + saveRecords.filter((item) => item.status === "failed").length
+      + backupRecords.filter((item) => item.status === "failed").length;
+    return {
+      all: total,
+      active: activeCount,
+      failed: failedCount,
+      save: saveRecords.length,
+      backup: backupRecords.length,
+    };
+  }, [backupRecords, saveRecords, total, transfers]);
+
+  const filteredRecords = useMemo(() => {
+    if (filterKey === "all") return { transfers, saveRecords, backupRecords };
+    if (filterKey === "active") {
+      return {
+        transfers: transfers.filter(isActiveTransfer),
+        saveRecords: saveRecords.filter((item) => item.status === "saving"),
+        backupRecords: [] as BackupRecord[],
+      };
+    }
+    if (filterKey === "failed") {
+      return {
+        transfers: transfers.filter((item) => item.status === "failed" || item.status === "canceled"),
+        saveRecords: saveRecords.filter((item) => item.status === "failed"),
+        backupRecords: backupRecords.filter((item) => item.status === "failed"),
+      };
+    }
+    if (filterKey === "save") {
+      return { transfers: [] as TransferInfo[], saveRecords, backupRecords: [] as BackupRecord[] };
+    }
+    return { transfers: [] as TransferInfo[], saveRecords: [] as FileSaveRecord[], backupRecords };
+  }, [backupRecords, filterKey, saveRecords, transfers]);
+
+  const unifiedRecords = useMemo(() => {
+    const unified: UnifiedRecord[] = [];
+    for (const record of filteredRecords.backupRecords) {
+      unified.push({ type: "backup", timestamp: new Date(record.createdAt).getTime() || 0, record });
+    }
+    for (const record of filteredRecords.saveRecords) {
+      unified.push({ type: "save", timestamp: new Date(record.savedAt).getTime() || 0, record });
+    }
+    for (const record of filteredRecords.transfers) {
+      unified.push({ type: "transfer", timestamp: new Date(record.createdAt).getTime() || 0, record });
+    }
+    unified.sort((a, b) => {
+      const aActive = isActiveRecord(a);
+      const bActive = isActiveRecord(b);
+      if (aActive !== bActive) return aActive ? -1 : 1;
+      return b.timestamp - a.timestamp;
+    });
+    return unified;
+  }, [filteredRecords]);
+
+  const filteredTotal = unifiedRecords.length;
+  const visibleRecords = useMemo(
+    () => unifiedRecords.slice(0, visibleCount),
+    [unifiedRecords, visibleCount],
+  );
+  const remainingCount = Math.max(0, filteredTotal - visibleRecords.length);
+
   return (
     <Drawer
       open={open}
       title={`任务记录${total ? ` · ${total} 条` : ""}`}
       placement="right"
-      size={430}
+      size={440}
       closable={false}
-      destroyOnHidden
       className="transferDrawer"
       extra={
         <Space size={4}>
@@ -317,36 +398,77 @@ export function TransferCenter({
       {total === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="暂无任务记录" />
       ) : (
-        <div className="transferList">
-          {renderAllRecords({
-            transfers,
-            saveRecords,
-            backupRecords,
-            detailPreviewEnabled: open,
-            sessionLookup,
-            localPathExistsByTransferId,
-            onPause,
-            onResume,
-            onCancel,
-            onRetry,
-            onRemove,
-            onRetrySave,
-            onRemoveSave,
-            onRestoreBackup: restoreBackup,
-            onRemoveBackup: removeBackup,
-            onOpenDir,
-          })}
+        <div className="transferDrawerBody">
+          <div className="transferFilterBar" role="tablist" aria-label="任务筛选">
+            {([
+              { key: "all", label: "全部", count: filterCounts.all },
+              { key: "active", label: "进行中", count: filterCounts.active },
+              { key: "failed", label: "异常", count: filterCounts.failed },
+              { key: "save", label: "保存", count: filterCounts.save },
+              { key: "backup", label: "备份", count: filterCounts.backup },
+            ] as const).map((pill) => (
+              <button
+                key={pill.key}
+                type="button"
+                role="tab"
+                aria-selected={filterKey === pill.key}
+                className={`transferFilterPill${filterKey === pill.key ? " is-active" : ""}${pill.key === "failed" && pill.count > 0 ? " is-danger" : ""}`}
+                onClick={() => setFilterKey(pill.key)}
+              >
+                <span>{pill.label}</span>
+                <em>{pill.count}</em>
+              </button>
+            ))}
+          </div>
+          {filteredTotal === 0 ? (
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description="当前筛选条件下暂无记录" />
+          ) : (
+            <div className="transferList">
+              {renderUnifiedRecords(visibleRecords, {
+                isDark,
+                sessionLookup,
+                localPathExistsByTransferId,
+                onPause,
+                onResume,
+                onCancel,
+                onRetry,
+                onRemove,
+                onRetrySave,
+                onRemoveSave,
+                onRestoreBackup: restoreBackup,
+                onRemoveBackup: removeBackup,
+                onOpenDir,
+              })}
+              {remainingCount > 0 && (
+                <button
+                  type="button"
+                  className="transferLoadMoreBtn"
+                  onClick={() => setVisibleCount((current) => current + LOAD_MORE_STEP)}
+                >
+                  加载更多记录（还有 {remainingCount} 条）
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </Drawer>
   );
-}
+}, (prev, next) => {
+  // 抽屉关闭状态下完全跳过重渲染，避免遥测每秒刷新带动隐藏抽屉全量重算
+  if (!prev.open && !next.open) return true;
+  return (
+    prev.open === next.open
+    && prev.transfers === next.transfers
+    && prev.sessions === next.sessions
+    && prev.saveRecords === next.saveRecords
+    && prev.backupRecords === next.backupRecords
+    && prev.canUpload === next.canUpload
+  );
+});
 
-interface RenderAllRecordsProps {
-  transfers: TransferInfo[];
-  saveRecords: FileSaveRecord[];
-  backupRecords: BackupRecord[];
-  detailPreviewEnabled: boolean;
+interface RenderRecordContext {
+  isDark: boolean;
   sessionLookup: TransferSessionLookup;
   localPathExistsByTransferId: LocalPathExistsMap;
   onPause: (id: string) => void;
@@ -366,28 +488,8 @@ type UnifiedRecord =
   | { type: "save"; timestamp: number; record: FileSaveRecord }
   | { type: "transfer"; timestamp: number; record: TransferInfo };
 
-function renderAllRecords(props: RenderAllRecordsProps) {
-  const unified: UnifiedRecord[] = [];
-
-  for (const record of props.backupRecords) {
-    unified.push({ type: "backup", timestamp: new Date(record.createdAt).getTime() || 0, record });
-  }
-  for (const record of props.saveRecords) {
-    unified.push({ type: "save", timestamp: new Date(record.savedAt).getTime() || 0, record });
-  }
-  for (const record of props.transfers) {
-    unified.push({ type: "transfer", timestamp: new Date(record.createdAt).getTime() || 0, record });
-  }
-
-  // Active transfers first, then sort by time descending
-  unified.sort((a, b) => {
-    const aActive = isActiveRecord(a);
-    const bActive = isActiveRecord(b);
-    if (aActive !== bActive) return aActive ? -1 : 1;
-    return b.timestamp - a.timestamp;
-  });
-
-  return unified.map((item) => {
+function renderUnifiedRecords(items: UnifiedRecord[], props: RenderRecordContext) {
+  return items.map((item) => {
     switch (item.type) {
       case "backup":
         return renderBackupRecord(item.record, props);
@@ -409,7 +511,7 @@ function isActiveRecord(item: UnifiedRecord): boolean {
   return false;
 }
 
-function renderBackupRecord(record: BackupRecord, props: RenderAllRecordsProps) {
+function renderBackupRecord(record: BackupRecord, props: RenderRecordContext) {
   const restorable = record.status === "success";
   return (
     <article className="transferListItem backupRecordItem" key={`backup-${record.id}`}>
@@ -423,26 +525,28 @@ function renderBackupRecord(record: BackupRecord, props: RenderAllRecordsProps) 
             </span>
           </span>
         </div>
-        <Space size={4}>
+        <div className="transferCardActions">
           {restorable && (
-            <Tooltip title="恢复此备份">
-              <Button
-                aria-label="恢复备份"
-                icon={<ReloadOutlined />}
-                size="small"
-                onClick={() => props.onRestoreBackup(record)}
-              />
-            </Tooltip>
+            <button
+              type="button"
+              className="transferCardBtn"
+              aria-label="恢复备份"
+              title="恢复此备份"
+              onClick={() => props.onRestoreBackup(record)}
+            >
+              <ReloadOutlined />
+            </button>
           )}
-          <Tooltip title="删除记录">
-            <Button
-              aria-label="删除备份记录"
-              icon={<DeleteOutlined />}
-              size="small"
-              onClick={() => props.onRemoveBackup(record)}
-            />
-          </Tooltip>
-        </Space>
+          <button
+            type="button"
+            className="transferCardBtn is-danger"
+            aria-label="删除备份记录"
+            title="删除记录"
+            onClick={() => props.onRemoveBackup(record)}
+          >
+            <DeleteOutlined />
+          </button>
+        </div>
       </div>
       <div className="transferListPaths">
         <span title={record.targetPath}>位置：{record.targetPath}</span>
@@ -454,7 +558,7 @@ function renderBackupRecord(record: BackupRecord, props: RenderAllRecordsProps) 
   );
 }
 
-function renderSaveRecord(record: FileSaveRecord, props: RenderAllRecordsProps) {
+function renderSaveRecord(record: FileSaveRecord, props: RenderRecordContext) {
   const retryable = record.status === "failed";
   const removable = record.status !== "saving";
   return (
@@ -466,28 +570,30 @@ function renderSaveRecord(record: FileSaveRecord, props: RenderAllRecordsProps) 
             编辑保存 · <span className={`saveRecordInlineStatus saveRecordInlineStatus-${record.status}`}>{saveStatusText(record.status)}</span>
           </span>
         </div>
-        <Space size={4}>
+        <div className="transferCardActions">
           {retryable && (
-            <Tooltip title="重试保存">
-              <Button
-                aria-label="重试保存"
-                icon={<ReloadOutlined />}
-                size="small"
-                onClick={() => props.onRetrySave(record.id)}
-              />
-            </Tooltip>
+            <button
+              type="button"
+              className="transferCardBtn"
+              aria-label="重试保存"
+              title="重试保存"
+              onClick={() => props.onRetrySave(record.id)}
+            >
+              <ReloadOutlined />
+            </button>
           )}
           {removable && (
-            <Tooltip title="删除记录">
-              <Button
-                aria-label="删除保存记录"
-                icon={<DeleteOutlined />}
-                size="small"
-                onClick={() => props.onRemoveSave(record.id)}
-              />
-            </Tooltip>
+            <button
+              type="button"
+              className="transferCardBtn is-danger"
+              aria-label="删除保存记录"
+              title="删除记录"
+              onClick={() => props.onRemoveSave(record.id)}
+            >
+              <DeleteOutlined />
+            </button>
           )}
-        </Space>
+        </div>
       </div>
       <div className="transferListPaths">
         <span title={record.directory}>目录：{record.directory}</span>
@@ -498,7 +604,7 @@ function renderSaveRecord(record: FileSaveRecord, props: RenderAllRecordsProps) 
   );
 }
 
-function renderTransferRecord(transfer: TransferInfo, props: RenderAllRecordsProps) {
+function renderTransferRecord(transfer: TransferInfo, props: RenderRecordContext) {
   const percent = transfer.status === "completed"
     ? 100
     : transfer.bytesTotal
@@ -517,14 +623,13 @@ function renderTransferRecord(transfer: TransferInfo, props: RenderAllRecordsPro
       ? "本地文件不存在"
       : "目标终端未连接"
     : transfer.direction === "upload" ? "重试上传" : "重新下载";
-  const detailTooltip = transferDetailTooltip(transfer, targetSession, localMissing);
-
+  const progressTone = transferProgressStatus(transfer) ?? (transfer.status === "completed" ? "success" : "normal");
   return (
     <TransferDetailTooltip
       key={`transfer-${transfer.transferId}`}
-      enabled={props.detailPreviewEnabled}
+      isDark={props.isDark}
       status={transfer.status}
-      title={detailTooltip}
+      renderTitle={() => transferDetailTooltip(transfer, targetSession, localMissing)}
     >
       <article className="transferListItem">
         <div className="transferListHeader">
@@ -545,70 +650,75 @@ function renderTransferRecord(transfer: TransferInfo, props: RenderAllRecordsPro
               )}
             </span>
           </div>
-          <Space size={4}>
+          <div className="transferCardActions">
             {running && (
-              <Tooltip title="暂停">
-                <Button
-                  aria-label="暂停传输"
-                  icon={<PauseOutlined />}
-                  size="small"
-                  onClick={() => props.onPause(transfer.transferId)}
-                />
-              </Tooltip>
+              <button
+                type="button"
+                className="transferCardBtn"
+                aria-label="暂停传输"
+                title="暂停"
+                onClick={() => props.onPause(transfer.transferId)}
+              >
+                <PauseOutlined />
+              </button>
             )}
             {paused && (
-              <Tooltip title="继续">
-                <Button
-                  aria-label="继续传输"
-                  icon={<PlayCircleOutlined />}
-                  size="small"
-                  onClick={() => props.onResume(transfer.transferId)}
-                />
-              </Tooltip>
+              <button
+                type="button"
+                className="transferCardBtn"
+                aria-label="继续传输"
+                title="继续"
+                onClick={() => props.onResume(transfer.transferId)}
+              >
+                <PlayCircleOutlined />
+              </button>
             )}
             {retryable && (
-              <Tooltip title={retryTitle}>
-                <Button
-                  aria-label="重试传输"
-                  icon={<ReloadOutlined />}
-                  size="small"
-                  disabled={retryDisabled}
-                  onClick={() => props.onRetry(transfer.transferId)}
-                />
-              </Tooltip>
+              <button
+                type="button"
+                className="transferCardBtn"
+                aria-label="重试传输"
+                title={retryTitle}
+                disabled={retryDisabled}
+                onClick={() => props.onRetry(transfer.transferId)}
+              >
+                <ReloadOutlined />
+              </button>
             )}
             {(running || paused) && (
-              <Tooltip title="停止">
-                <Button
-                  aria-label="停止传输"
-                  icon={<StopOutlined />}
-                  size="small"
-                  danger
-                  onClick={() => props.onCancel(transfer.transferId)}
-                />
-              </Tooltip>
+              <button
+                type="button"
+                className="transferCardBtn is-danger"
+                aria-label="停止传输"
+                title="停止"
+                onClick={() => props.onCancel(transfer.transferId)}
+              >
+                <StopOutlined />
+              </button>
             )}
             {transfer.direction === "download" && (
-              <Tooltip title="打开文件夹">
-                <Button
-                  aria-label="打开文件夹"
-                  icon={<FolderOpenOutlined />}
-                  size="small"
-                  onClick={() => props.onOpenDir(transfer.localPath)}
-                />
-              </Tooltip>
+              <button
+                type="button"
+                className="transferCardBtn"
+                aria-label="打开文件夹"
+                title="打开文件夹"
+                onClick={() => props.onOpenDir(transfer.localPath)}
+              >
+                <FolderOpenOutlined />
+              </button>
             )}
             {canRemoveTransfer(transfer) && (
-              <Tooltip title="删除记录">
-                <Button
-                  aria-label="删除传输记录"
-                  icon={<DeleteOutlined />}
-                  size="small"
-                  onClick={() => props.onRemove(transfer.transferId)}
-                />
-              </Tooltip>
+              <button
+                type="button"
+                className="transferCardBtn is-danger"
+                aria-label="删除传输记录"
+                title="删除记录"
+                onClick={() => props.onRemove(transfer.transferId)}
+              >
+                <DeleteOutlined />
+              </button>
             )}
-          </Space>
+          </div>
         </div>
         <div className="transferListPaths">
           <span>
@@ -618,12 +728,15 @@ function renderTransferRecord(transfer: TransferInfo, props: RenderAllRecordsPro
           <span>来源：{transferSourcePath(transfer)}</span>
           <span>{transfer.direction === "upload" ? "目标" : "保存"}：{transferTargetPath(transfer)}</span>
         </div>
-        <Progress
-          percent={percent}
-          size="small"
-          status={transferProgressStatus(transfer)}
-          showInfo={false}
-        />
+        <div
+          className={`transferSlimProgress is-${progressTone}`}
+          role="progressbar"
+          aria-valuenow={percent}
+          aria-valuemin={0}
+          aria-valuemax={100}
+        >
+          <span style={{ width: `${percent}%` }} />
+        </div>
         <div className="transferListMeta">
           <span>{formatBytes(transfer.bytesDone)} / {formatBytes(transfer.bytesTotal)}</span>
           <span>{formatTransferSpeed(transfer)}</span>
@@ -635,35 +748,46 @@ function renderTransferRecord(transfer: TransferInfo, props: RenderAllRecordsPro
 }
 
 interface TransferDetailTooltipProps {
-  enabled: boolean;
+  isDark: boolean;
   status: TransferInfo["status"];
-  title: ReactNode;
+  renderTitle: () => ReactNode;
   children: ReactElement;
 }
 
-function TransferDetailTooltip({ enabled, status, title, children }: TransferDetailTooltipProps) {
+function TransferDetailTooltip({ isDark, status, renderTitle, children }: TransferDetailTooltipProps) {
+  const [armed, setArmed] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
-
-  useEffect(() => {
-    if (!enabled) setPreviewOpen(false);
-  }, [enabled]);
 
   useEffect(() => {
     setPreviewOpen(false);
   }, [status]);
 
+  if (!armed) {
+    return (
+      <div
+        className="transferDetailTrigger"
+        onMouseEnter={() => {
+          setArmed(true);
+          setPreviewOpen(true);
+        }}
+      >
+        {children}
+      </div>
+    );
+  }
+
   return (
     <Tooltip
-      open={enabled && previewOpen}
-      onOpenChange={(nextOpen) => setPreviewOpen(enabled && nextOpen)}
-      title={title}
+      open={previewOpen}
+      onOpenChange={setPreviewOpen}
+      title={previewOpen ? renderTitle : undefined}
       placement="left"
-      color="#ffffff"
+      color={isDark ? "#171f30" : "#ffffff"}
       mouseLeaveDelay={0}
       destroyOnHidden
       classNames={{ root: "detailHoverTooltip transferDetailHoverTooltip" }}
     >
-      {children}
+      <div className="transferDetailTrigger">{children}</div>
     </Tooltip>
   );
 }

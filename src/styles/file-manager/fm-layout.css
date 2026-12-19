@@ -62,10 +62,10 @@
 
 .fileContent-quickCommandsOpen {
   grid-template-columns:
-    clamp(160px, 20%, 220px)
-    minmax(0, 1fr)
+    min(var(--quick-command-dock-width, 300px), 38%)
     7px
-    min(var(--quick-command-dock-width, 340px), 38%);
+    clamp(160px, 20%, 220px)
+    minmax(0, 1fr);
 }
 
 .fileTableSurface {

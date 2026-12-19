@@ -1,13 +1,14 @@
 import { Button, Dropdown, Popover, Space, Tooltip, type MenuProps } from "antd";
 import {
+  CaretRightOutlined,
   CloseOutlined,
   CodeOutlined,
   DeleteOutlined,
   EditOutlined,
   EllipsisOutlined,
-  PlayCircleFilled,
   PlusOutlined,
   SearchOutlined,
+  ThunderboltOutlined,
 } from "@ant-design/icons";
 import { useMemo, useRef, useState, type ReactNode } from "react";
 import { getErrorMessage } from "../../lib/configMapping";
@@ -16,28 +17,32 @@ import type { QuickCommand } from "../../types";
 export interface QuickCommandTopAreaProps {
   children: ReactNode;
   leading?: ReactNode;
+  middle?: ReactNode;
   dockId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }
 
-export function QuickCommandTopArea({ children, leading, dockId, open, onOpenChange }: QuickCommandTopAreaProps) {
+export function QuickCommandTopArea({ children, leading, middle, dockId, open, onOpenChange }: QuickCommandTopAreaProps) {
   return (
     <div className="fileTopArea">
       <div className="fileToolbar">
-        <Space className="fileToolbarActions" size={4}>
+        <div className="fileToolbarLeadingGroup">
           {leading}
-          <Tooltip title={open ? "关闭常用命令" : "常用命令"}>
+          <Tooltip title={open ? "收起常用命令" : "常用命令"}>
             <Button
               aria-controls={dockId}
               aria-expanded={open}
-              aria-label={open ? "关闭常用命令" : "常用命令"}
+              aria-label={open ? "收起常用命令" : "常用命令"}
               className={`fileCommandDropdownButton${open ? " fileCommandDropdownButton-active" : ""}`}
-              icon={<CodeOutlined />}
+              icon={<ThunderboltOutlined />}
               size="small"
               onClick={() => onOpenChange(!open)}
             />
           </Tooltip>
+        </div>
+        {middle}
+        <Space className="fileToolbarActions" size={4}>
           {children}
         </Space>
       </div>
@@ -101,10 +106,10 @@ export function QuickCommandDock({ id, commandItems, onSendCommand, onEditComman
     <aside id={id} className="quickCommandDock" aria-label="常用命令停靠栏">
       <div className="quickCommandDockHeader">
         <div className="quickCommandDockIdentity">
-          <span className="quickCommandDockIcon" aria-hidden="true">&gt;_</span>
+          <span className="quickCommandDockIcon" aria-hidden="true"><ThunderboltOutlined /></span>
           <span className="quickCommandDockCopy">
             <strong>常用命令</strong>
-            <small>运行后发送到当前终端</small>
+            <span className="quickCommandDockCount">{commandItems.length}</span>
           </span>
         </div>
         <div className="quickCommandDockControls">
@@ -194,9 +199,9 @@ export function QuickCommandDock({ id, commandItems, onSendCommand, onEditComman
                 </button>
 
                 <span className="quickCommandCardActions">
-                  <Tooltip title="运行">
+                  <Tooltip title="立即发送到终端执行">
                     <button type="button" className="quickCommandRunButton" aria-label={`运行 ${item.name}`} onClick={() => runCommand(item)}>
-                      <PlayCircleFilled />
+                      <CaretRightOutlined />
                     </button>
                   </Tooltip>
                   <Dropdown menu={commandMenu(item)} placement="bottomRight" trigger={["click"]}>

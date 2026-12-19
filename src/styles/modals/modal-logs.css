@@ -140,3 +140,93 @@
 @media (prefers-reduced-motion: reduce) {
   .logWindowTable tbody tr { transition: none; }
 }
+
+
+/* ─── LogWindowApp & ApiLogDetailModal 曜石深色 Obsidian Dark ───────────── */
+:root[data-theme="dark"] .logWindow {
+  background: var(--bg-base) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .logWindowHeading h1,
+:root[data-theme="dark"] .logCommandPreview,
+:root[data-theme="dark"] .logStatus,
+:root[data-theme="dark"] .logDetailModal .ant-modal-title,
+:root[data-theme="dark"] .logDetailSection h2,
+:root[data-theme="dark"] .logDetailFacts dd {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .logWindowTableCard,
+:root[data-theme="dark"] .logWindowFooter {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .logWindowTable th {
+  background: var(--bg-raised) !important;
+  color: var(--text-secondary) !important;
+  border-bottom-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .logWindowTable td {
+  border-bottom-color: var(--border-light) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .logWindowTable tbody tr:hover {
+  background: var(--bg-hover) !important;
+}
+
+:root[data-theme="dark"] .logWindowTable tbody tr.is-selected {
+  background: var(--bg-active) !important;
+}
+
+:root[data-theme="dark"] .logWindowSearch.ant-input-affix-wrapper,
+:root[data-theme="dark"] .logWindowCount,
+:root[data-theme="dark"] .logWindowTools > .logFilterButton,
+:root[data-theme="dark"] .logDetailFacts,
+:root[data-theme="dark"] .logWindowFooter .ant-pagination-prev,
+:root[data-theme="dark"] .logWindowFooter .ant-pagination-next {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .logWindowTools > .logFilterButton.is-active,
+:root[data-theme="dark"] .logWindowFooter .ant-pagination-item-active {
+  background: var(--accent-dim) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-hover) !important;
+}
+
+:root[data-theme="dark"] .logDetailModal .ant-modal-container,
+:root[data-theme="dark"] .logDetailModal .ant-modal-content {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .logDetailModal .ant-modal-header {
+  background: var(--bg-raised) !important;
+  border-bottom-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .logTypeBadge-blue {
+  background: rgba(59, 130, 246, 0.18) !important;
+  color: #93c5fd !important;
+}
+
+:root[data-theme="dark"] .logTypeBadge-green {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6ee7b7 !important;
+}
+
+:root[data-theme="dark"] .logTypeBadge-purple {
+  background: rgba(139, 92, 246, 0.2) !important;
+  color: #c4b5fd !important;
+}
+
+:root[data-theme="dark"] .logTypeBadge-amber {
+  background: rgba(245, 158, 11, 0.2) !important;
+  color: #fcd34d !important;
+}

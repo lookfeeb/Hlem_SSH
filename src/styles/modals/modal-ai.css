@@ -756,3 +756,73 @@
     justify-content: flex-end;
   }
 }
+
+
+/* ─── AiApiPanel 曜石深色 Obsidian Dark ─────────────────────────────────── */
+:root[data-theme="dark"] .aiApiModal .ant-modal-container,
+:root[data-theme="dark"] .aiApiModal .ant-modal-content,
+:root[data-theme="dark"] .aiApiModalShell,
+:root[data-theme="dark"] .aiApiModalBody {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .aiApiModalHeader,
+:root[data-theme="dark"] .aiApiModalFooter {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .aiApiModal .ant-modal-close {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .aiApiCard,
+:root[data-theme="dark"] .aiApiServiceSurface,
+:root[data-theme="dark"] .aiApiConfigPlaceholder {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .aiApiServiceSurface.is-running,
+:root[data-theme="dark"] .aiApiHeaderStatus.is-running {
+  background: rgba(16, 185, 129, 0.14) !important;
+  border-color: rgba(16, 185, 129, 0.35) !important;
+  color: #34d399 !important;
+}
+
+:root[data-theme="dark"] .aiApiHeaderStatus,
+:root[data-theme="dark"] .aiApiSectionIcon,
+:root[data-theme="dark"] .aiApiLogsButton.is-logs,
+:root[data-theme="dark"] .aiApiConfigPlaceholder > .anticon {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--accent-hover) !important;
+}
+
+:root[data-theme="dark"] .aiApiServiceToggle.is-stop {
+  background: rgba(239, 68, 68, 0.16) !important;
+  border-color: rgba(239, 68, 68, 0.4) !important;
+  color: #fca5a5 !important;
+}
+
+:root[data-theme="dark"] .aiApiField > .ant-input,
+:root[data-theme="dark"] .aiApiField > .ant-input-number,
+:root[data-theme="dark"] .aiApiField > .ant-input-affix-wrapper,
+:root[data-theme="dark"] .aiApiKeyInput .ant-input {
+  background: #0d1320 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .aiApiModalHeaderCopy strong,
+:root[data-theme="dark"] .aiApiSectionCopy strong,
+:root[data-theme="dark"] .aiApiServiceState strong,
+:root[data-theme="dark"] .aiApiFieldLabel label,
+:root[data-theme="dark"] .aiApiConfigPlaceholder strong {
+  color: var(--text-primary) !important;
+}

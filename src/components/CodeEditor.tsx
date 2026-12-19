@@ -38,6 +38,7 @@ import { EditorView, keymap } from "@codemirror/view";
 import { searchKeymap } from "@codemirror/search";
 import { Button, Input, Space, Tooltip, message } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useAppTheme } from "../app/themeMode";
 import { readClipboardText, writeClipboardText } from "../lib/clipboard";
 import { getErrorMessage } from "../lib/configMapping";
 import { detectFileLanguage, type FileLanguageId } from "../lib/fileLanguage";
@@ -67,6 +68,7 @@ export function CodeEditor({
   onChange,
   onFormatJson,
 }: CodeEditorProps) {
+  const { isDark } = useAppTheme();
   const viewRef = useRef<EditorView | null>(null);
   const [query, setQuery] = useState("");
   const [replacement, setReplacement] = useState("");
@@ -76,6 +78,23 @@ export function CodeEditor({
   const [copied, setCopied] = useState(false);
   const setSafeTimeout = useTimeoutRegistry();
   const largeDocument = useMemo(() => isLargeDocument(value), [value]);
+
+  // 统计当前搜索关键字匹配总数，辅助用户直观定位
+  const matchCount = useMemo(() => {
+    const needle = query.toLowerCase();
+    if (!needle) return 0;
+    const haystack = value.toLowerCase();
+    let count = 0;
+    let offset = 0;
+    while (offset <= haystack.length - needle.length) {
+      const idx = haystack.indexOf(needle, offset);
+      if (idx < 0) break;
+      count += 1;
+      offset = idx + needle.length;
+      if (count >= 9999) break;
+    }
+    return count;
+  }, [query, value]);
 
   useEffect(() => {
     setCanUndo(false);
@@ -377,6 +396,7 @@ export function CodeEditor({
             size="small"
             className="codeEditorInput"
             prefix={<SearchOutlined />}
+            suffix={query ? <span className={`codeEditorMatchBadge${matchCount === 0 ? " is-zero" : ""}`}>{matchCount >= 9999 ? "9999+" : matchCount}</span> : null}
             placeholder="搜索"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
@@ -461,7 +481,7 @@ export function CodeEditor({
           viewRef.current = view;
         }}
         onChange={(next) => onChange(next)}
-        theme="light"
+        theme={isDark ? "dark" : "light"}
       />
     </div>
   );

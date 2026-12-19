@@ -319,12 +319,6 @@
   white-space: nowrap;
 }
 
-.detachedEditorTitlebarDragSurface {
-  min-width: 0;
-  height: 100%;
-}
-
-.detachedEditorLanguageBadge,
 .detachedEditorFileBadge {
   display: grid;
   place-items: center;
@@ -341,27 +335,6 @@
   align-items: center;
   gap: 7px;
   padding: 0 10px 0 8px;
-}
-
-.detachedEditorSyncSummary {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 150px;
-  margin-right: 5px;
-  overflow: hidden;
-  color: #2b9a80;
-  font-size: 10px;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.detachedEditorSyncSummary.disconnected {
-  color: #c34e60;
-}
-
-.detachedEditorSyncSummary .anticon {
-  flex: 0 0 auto;
 }
 
 .detachedEditorWindowButton {
@@ -397,16 +370,6 @@
 
 .detachedEditorWindowButton .anticon {
   font-size: 13px;
-}
-
-.detachedEditorCommandbar {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  gap: 12px;
-  padding: 0 14px;
-  border-bottom: 1px solid var(--editor-line);
-  background: #ffffff;
 }
 
 .detachedEditorConnectionPill {
@@ -1157,53 +1120,11 @@
 
 .detachedEditorMain {
   display: grid;
-  grid-template-rows: var(--editor-pane-heading-height) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   min-width: 0;
   min-height: 0;
   overflow: hidden;
   background: #ffffff;
-}
-
-.detachedEditorDocumentBar {
-  display: flex;
-  min-height: var(--editor-pane-heading-height);
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px;
-  border-bottom: 1px solid var(--editor-line);
-  background: #fbfcff;
-  color: #8b96a9;
-  font-size: 9px;
-}
-
-.detachedEditorLanguageBadge {
-  width: 23px;
-  height: 20px;
-  flex: 0 0 23px;
-}
-
-.detachedEditorDocumentBar strong {
-  color: #46536a;
-  font-size: 10px;
-}
-
-.detachedEditorDocumentBar > i {
-  width: 1px;
-  height: 14px;
-  background: #dfe4ed;
-}
-
-.detachedEditorDocumentSpacer {
-  flex: 1;
-}
-
-.detachedEditorDocumentState {
-  color: #29947d;
-}
-
-.detachedEditorDocumentState.dirty {
-  color: #c68228;
 }
 
 .detachedEditorContent {
@@ -1569,4 +1490,390 @@
   .detachedEditorConnectionPill > span:last-child {
     display: none;
   }
+}
+
+
+/* ─── CodeEditor 搜索匹配数徽标 ─────────────────────────────────────────── */
+.codeEditorMatchBadge {
+  font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.codeEditorMatchBadge.is-zero {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+/* ─── Detached Editor & CodeEditor 曜石深色 Obsidian Dark ───────────────── */
+:root[data-theme="dark"] .detachedEditorWindow,
+:root[data-theme="dark"] .detachedEditorWorkspace,
+:root[data-theme="dark"] .detachedEditorMain,
+:root[data-theme="dark"] .detachedEditorContent,
+:root[data-theme="dark"] .codeEditorShell,
+:root[data-theme="dark"] .detachedEditorLoading,
+:root[data-theme="dark"] .detachedEditorEmpty {
+  background: var(--bg-base) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorTitlebar,
+:root[data-theme="dark"] .detachedEditorActivityRail,
+:root[data-theme="dark"] .detachedEditorSidebar,
+:root[data-theme="dark"] .detachedEditorInspector,
+:root[data-theme="dark"] .detachedEditorStatusbar,
+:root[data-theme="dark"] .codeEditorToolbar,
+:root[data-theme="dark"] .detachedEditorContent .codeEditorToolbar {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorPanelHeading,
+:root[data-theme="dark"] .detachedEditorSessionCard,
+:root[data-theme="dark"] .detachedEditorPathCard,
+:root[data-theme="dark"] .detachedEditorFileSummary,
+:root[data-theme="dark"] .detachedEditorProperties,
+:root[data-theme="dark"] .detachedEditorRemotePath,
+:root[data-theme="dark"] .detachedEditorSaveState,
+:root[data-theme="dark"] .detachedEditorShortcuts,
+:root[data-theme="dark"] .codeEditorToolbarGroup {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorSessionCard.active {
+  background: var(--accent-dim) !important;
+  border-color: rgba(59, 130, 246, 0.45) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorWindowButton,
+:root[data-theme="dark"] .detachedEditorConnectionPill,
+:root[data-theme="dark"] .detachedEditorFileBadge,
+:root[data-theme="dark"] .detachedEditorSessionIcon,
+:root[data-theme="dark"] .detachedEditorActivityMark,
+:root[data-theme="dark"] .detachedEditorShortcuts kbd,
+:root[data-theme="dark"] .codeEditorToolbar .ant-btn-sm,
+:root[data-theme="dark"] .detachedEditorContent .codeEditorToolbar .ant-btn-sm {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorWindowButton:hover,
+:root[data-theme="dark"] .detachedEditorActivityRail button:hover,
+:root[data-theme="dark"] .detachedEditorActivityRail button.active {
+  background: var(--accent-dim) !important;
+  color: var(--accent-hover) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorWindowButton.close:hover {
+  background: #dc2626 !important;
+  color: #ffffff !important;
+}
+
+:root[data-theme="dark"] .codeEditorToolbar .ant-input-affix-wrapper,
+:root[data-theme="dark"] .codeEditorToolbar .ant-input,
+:root[data-theme="dark"] .detachedEditorContent .codeEditorToolbar .ant-input-affix-wrapper,
+:root[data-theme="dark"] .detachedEditorContent .codeEditorToolbar .ant-input {
+  background: #0d1320 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .codeEditorContextMenu {
+  background: var(--bg-surface) !important;
+  border-color: var(--border-strong) !important;
+  box-shadow: var(--shadow-lg) !important;
+}
+
+:root[data-theme="dark"] .codeEditorContextMenu button {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .codeEditorContextMenu button:hover:not(:disabled) {
+  background: var(--bg-hover) !important;
+}
+
+:root[data-theme="dark"] .codeEditorContextDivider {
+  background: var(--border) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorContent .codeEditorShell .cm-editor {
+  background: #0d1320 !important;
+}
+
+:root[data-theme="dark"] .detachedEditorContent .codeEditorShell .cm-gutters {
+  background: #101727 !important;
+  border-right-color: var(--border) !important;
+  color: var(--text-muted) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorContent .codeEditorShell .cm-activeLine,
+:root[data-theme="dark"] .detachedEditorContent .codeEditorShell .cm-activeLineGutter {
+  background: rgba(59, 130, 246, 0.12) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorBrandCopy strong,
+:root[data-theme="dark"] .detachedEditorConnectionPill strong,
+:root[data-theme="dark"] .detachedEditorBreadcrumb .current,
+:root[data-theme="dark"] .detachedEditorPanelHeading strong,
+:root[data-theme="dark"] .detachedEditorSessionCopy strong,
+:root[data-theme="dark"] .detachedEditorPathCard code,
+:root[data-theme="dark"] .detachedEditorEmpty strong,
+:root[data-theme="dark"] .detachedEditorFileSummary strong,
+:root[data-theme="dark"] .detachedEditorProperties dd,
+:root[data-theme="dark"] .detachedEditorSaveState strong,
+:root[data-theme="dark"] .detachedEditorFooterConnection {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorCloseModal .ant-modal-container,
+:root[data-theme="dark"] .detachedEditorCloseModal .ant-modal-content {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorCloseModal .ant-modal-header,
+:root[data-theme="dark"] .detachedEditorCloseModal .ant-modal-footer,
+:root[data-theme="dark"] .detachedEditorCloseFileCard,
+:root[data-theme="dark"] .detachedEditorWindowCloseSummary,
+:root[data-theme="dark"] .detachedEditorDirtyFileList > div {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .detachedEditorCloseTitleCopy strong,
+:root[data-theme="dark"] .detachedEditorCloseFileCopy strong,
+:root[data-theme="dark"] .detachedEditorDirtyFileList > div > span {
+  color: var(--text-primary) !important;
+}
+
+/* ─── Detached Editor 精简一体化布局与字体层次美化 ──────────────────────────── */
+.detachedEditorWindow {
+  --editor-pane-heading-height: 36px;
+  grid-template-rows: 46px minmax(0, 1fr) 26px !important;
+  border-color: var(--border) !important;
+}
+
+.detachedEditorTitlebar {
+  grid-template-columns: auto minmax(0, 1fr) auto !important;
+  align-items: center !important;
+  gap: 12px;
+  padding: 0 10px 0 12px;
+  border-bottom: 1px solid var(--border) !important;
+  background: var(--bg-surface) !important;
+}
+
+.detachedEditorBrand {
+  padding: 0 !important;
+  gap: 8px !important;
+}
+
+.detachedEditorBrandMark {
+  width: 26px !important;
+  height: 26px !important;
+  flex: 0 0 26px !important;
+  border-radius: 7px !important;
+  font-size: 13px !important;
+  box-shadow: 0 4px 12px -4px rgba(59, 130, 246, 0.45) !important;
+}
+
+.detachedEditorBrandCopy strong {
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  letter-spacing: -0.01em;
+}
+
+.detachedEditorHeaderCenter {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 10px;
+  height: 100%;
+  padding-left: 4px;
+}
+
+.detachedEditorConnectionPill {
+  height: 26px !important;
+  max-width: 200px !important;
+  padding: 0 9px !important;
+  border-radius: 7px !important;
+  font-size: 11.5px !important;
+  flex: 0 0 auto;
+}
+
+.detachedEditorConnectionPill strong {
+  font-size: 11.5px !important;
+  font-weight: 650 !important;
+}
+
+.detachedEditorBreadcrumb {
+  font-size: 12px !important;
+  gap: 5px !important;
+}
+
+.detachedEditorWindowControls {
+  padding: 0 !important;
+  gap: 6px !important;
+}
+
+.editorPrimarySaveButton {
+  height: 28px !important;
+  min-width: 88px !important;
+  padding: 0 12px !important;
+  border-radius: 7px !important;
+  font-size: 12px !important;
+  font-weight: 650 !important;
+}
+
+.detachedEditorControlsDivider {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: var(--border);
+}
+
+.detachedEditorWindowButton {
+  width: 30px !important;
+  height: 28px !important;
+  border-radius: 7px !important;
+}
+
+.detachedEditorWorkspace {
+  grid-template-columns: 44px 212px minmax(0, 1fr) 224px !important;
+}
+
+.detachedEditorWorkspace.editorSidebarHidden {
+  grid-template-columns: 44px minmax(0, 1fr) 224px !important;
+}
+
+.detachedEditorWorkspace.editorInspectorHidden {
+  grid-template-columns: 44px 212px minmax(0, 1fr) !important;
+}
+
+.detachedEditorWorkspace.editorSidebarHidden.editorInspectorHidden {
+  grid-template-columns: 44px minmax(0, 1fr) !important;
+}
+
+.detachedEditorMain {
+  grid-template-rows: minmax(0, 1fr) !important;
+}
+
+.detachedEditorActivityRail {
+  padding: 8px 0 !important;
+  gap: 6px !important;
+}
+
+.detachedEditorActivityRail button {
+  width: 30px !important;
+  height: 30px !important;
+  border-radius: 8px !important;
+}
+
+.detachedEditorPanelHeading {
+  padding: 0 12px !important;
+}
+
+.detachedEditorPanelHeading strong {
+  font-size: 12px !important;
+  font-weight: 700 !important;
+}
+
+.detachedEditorPanelHeading span {
+  font-size: 11px !important;
+}
+
+.detachedEditorSessionTabs {
+  padding: 8px !important;
+  gap: 6px !important;
+}
+
+.detachedEditorSessionCard {
+  border-radius: 9px !important;
+}
+
+.detachedEditorSessionSelect {
+  min-height: 46px !important;
+  padding: 6px 4px 6px 8px !important;
+  gap: 8px !important;
+  grid-template-columns: 28px minmax(0, 1fr) auto !important;
+}
+
+.detachedEditorSessionIcon {
+  width: 28px !important;
+  height: 28px !important;
+  border-radius: 7px !important;
+}
+
+.detachedEditorSessionCopy strong {
+  font-size: 12px !important;
+  font-weight: 650 !important;
+}
+
+.detachedEditorSessionCopy small {
+  font-size: 10.5px !important;
+}
+
+.detachedEditorSessionState {
+  font-size: 10.5px !important;
+}
+
+.detachedEditorSectionLabel {
+  font-size: 10.5px !important;
+  padding: 6px 12px !important;
+}
+
+.detachedEditorPathCard {
+  margin: 0 8px !important;
+  padding: 8px 10px !important;
+  border-radius: 8px !important;
+}
+
+.detachedEditorPathCard code {
+  font-size: 11px !important;
+}
+
+.detachedEditorContent .codeEditorToolbar {
+  min-height: 38px !important;
+  padding: 6px 10px !important;
+  border-bottom: 1px solid var(--border) !important;
+}
+
+.detachedEditorContent .codeEditorToolbar .ant-input-affix-wrapper,
+.detachedEditorContent .codeEditorToolbar .ant-input {
+  font-size: 12px !important;
+}
+
+.detachedEditorInspectorBody {
+  padding: 10px !important;
+}
+
+.detachedEditorFileSummary {
+  padding: 10px !important;
+  border-radius: 10px !important;
+}
+
+.detachedEditorFileBadge {
+  min-width: 30px;
+  height: 28px;
+  font-size: 10px !important;
+}
+
+.detachedEditorStatusbar {
+  font-size: 11px !important;
+  padding: 0 12px !important;
+  gap: 12px !important;
+}
+
+:root[data-theme="dark"] .detachedEditorControlsDivider {
+  background: rgba(148, 163, 184, 0.2) !important;
 }

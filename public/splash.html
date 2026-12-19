@@ -5,15 +5,37 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>HelM</title>
     <style>
+      :root {
+        --sp-bg: #eef2f7;
+        --sp-card: rgba(255, 255, 255, 0.92);
+        --sp-border: rgba(15, 23, 42, 0.09);
+        --sp-text: #0f172a;
+        --sp-muted: #64748b;
+        --sp-track: rgba(37, 99, 235, 0.12);
+        --sp-accent: #2563eb;
+      }
+
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --sp-bg: #0b0f17;
+          --sp-card: rgba(18, 24, 38, 0.94);
+          --sp-border: rgba(148, 163, 184, 0.16);
+          --sp-text: #f1f5f9;
+          --sp-muted: #94a3b8;
+          --sp-track: rgba(59, 130, 246, 0.18);
+          --sp-accent: #3b82f6;
+        }
+      }
+
       html,
       body {
         width: 100%;
         height: 100%;
         margin: 0;
         overflow: hidden;
-        background: #f4f7fa;
-        color: #0f172a;
-        font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        background: radial-gradient(circle at 50% 28%, rgba(37, 99, 235, 0.14), transparent 58%), var(--sp-bg);
+        color: var(--sp-text);
+        font-family: Inter, "PingFang SC", "Microsoft YaHei UI", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       }
 
       body {
@@ -24,15 +46,21 @@
       .splash {
         display: grid;
         justify-items: center;
-        gap: 12px;
+        gap: 14px;
+        min-width: 224px;
+        padding: 24px 28px;
+        border-radius: 16px;
+        background: var(--sp-card);
+        border: 1px solid var(--sp-border);
+        box-shadow: 0 20px 44px -14px rgba(15, 23, 42, 0.22);
       }
 
       .mark {
         width: 52px;
         height: 52px;
         display: block;
-        border-radius: 12px;
-        box-shadow: 0 12px 28px rgba(37, 99, 235, 0.24);
+        border-radius: 13px;
+        box-shadow: 0 12px 26px rgba(37, 99, 235, 0.28);
       }
 
       .title {
@@ -44,12 +72,37 @@
       strong {
         font-size: 18px;
         line-height: 22px;
+        letter-spacing: -0.02em;
       }
 
       span {
-        color: #64748b;
+        color: var(--sp-muted);
         font-size: 12px;
         line-height: 16px;
+      }
+
+      .bar {
+        width: 136px;
+        height: 3px;
+        border-radius: 999px;
+        background: var(--sp-track);
+        overflow: hidden;
+        position: relative;
+      }
+
+      .bar::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        width: 48%;
+        border-radius: 999px;
+        background: linear-gradient(90deg, var(--sp-accent), #60a5fa);
+        animation: helm-slide 1.25s ease-in-out infinite;
+      }
+
+      @keyframes helm-slide {
+        0% { transform: translateX(-110%); }
+        100% { transform: translateX(230%); }
       }
     </style>
   </head>
@@ -58,8 +111,9 @@
       <img class="mark" src="./Helm_icon.svg" alt="" aria-hidden="true" />
       <div class="title">
         <strong>HelM</strong>
-        <span>正在启动...</span>
+        <span>正在初始化安全工作台...</span>
       </div>
+      <div class="bar" aria-hidden="true"></div>
     </main>
   </body>
 </html>

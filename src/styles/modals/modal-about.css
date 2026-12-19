@@ -1172,3 +1172,91 @@
     flex: 1;
   }
 }
+
+
+/* ─── AboutModal & ReleaseNotesModal 曜石深色 Obsidian Dark ─────────────── */
+:root[data-theme="dark"] .aboutVersionModal .ant-modal-container,
+:root[data-theme="dark"] .aboutVersionModal .ant-modal-content,
+:root[data-theme="dark"] .releaseNotesModal .ant-modal-container,
+:root[data-theme="dark"] .releaseNotesModal .ant-modal-content,
+:root[data-theme="dark"] .aboutModalShell,
+:root[data-theme="dark"] .releaseNotesModalShell,
+:root[data-theme="dark"] .aboutModalBody,
+:root[data-theme="dark"] .releaseNotesMain {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .aboutModalHeader,
+:root[data-theme="dark"] .releaseNotesHeader,
+:root[data-theme="dark"] .aboutModalFooter,
+:root[data-theme="dark"] .releaseNotesFooter {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .aboutProductCard,
+:root[data-theme="dark"] .aboutDetailsSection,
+:root[data-theme="dark"] .aboutInfoCard,
+:root[data-theme="dark"] .releaseNotesOverview,
+:root[data-theme="dark"] .releaseNotesBody {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .aboutInfoCard:hover,
+:root[data-theme="dark"] .releaseNotesList li:hover {
+  background: var(--bg-overlay) !important;
+}
+
+:root[data-theme="dark"] .aboutModalEdition,
+:root[data-theme="dark"] .aboutProductMark,
+:root[data-theme="dark"] .aboutProductVersion,
+:root[data-theme="dark"] .aboutProductTrust,
+:root[data-theme="dark"] .aboutInfoCardIcon,
+:root[data-theme="dark"] .releaseNotesVersionTag,
+:root[data-theme="dark"] .releaseNotesBody code,
+:root[data-theme="dark"] .releaseNotesHeading,
+:root[data-theme="dark"] .releaseNotesHeading--h3,
+:root[data-theme="dark"] .aboutCloseBtn,
+:root[data-theme="dark"] .releaseNotesCloseBtn,
+:root[data-theme="dark"] .aboutUpdateBtn.ant-btn-default,
+:root[data-theme="dark"] .releaseNotesIgnoreBtn {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .aboutStatusBanner--success {
+  background: rgba(16, 185, 129, 0.12) !important;
+  border-color: rgba(16, 185, 129, 0.3) !important;
+}
+
+:root[data-theme="dark"] .aboutStatusBanner--info {
+  background: rgba(59, 130, 246, 0.14) !important;
+  border-color: rgba(59, 130, 246, 0.34) !important;
+}
+
+:root[data-theme="dark"] .aboutStatusBanner--warning {
+  background: rgba(245, 158, 11, 0.14) !important;
+  border-color: rgba(245, 158, 11, 0.34) !important;
+}
+
+:root[data-theme="dark"] .aboutModalHeaderCopy strong,
+:root[data-theme="dark"] .releaseNotesHeaderCopy strong,
+:root[data-theme="dark"] .aboutProductTitleLine h2,
+:root[data-theme="dark"] .aboutStatusText strong,
+:root[data-theme="dark"] .aboutDetailsHeading strong,
+:root[data-theme="dark"] .aboutInfoCardValue,
+:root[data-theme="dark"] .aboutInfoCardValue > span.ant-typography,
+:root[data-theme="dark"] .releaseNotesOverview strong,
+:root[data-theme="dark"] .releaseNotesList li {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .aboutProductVersion .aboutVersionLink,
+:root[data-theme="dark"] .aboutInfoCardValue a.ant-typography {
+  color: var(--accent-hover) !important;
+}

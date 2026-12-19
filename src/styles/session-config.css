@@ -1269,3 +1269,95 @@
     padding-block: 8px;
   }
 }
+
+
+/* ─── SessionConfigModal 曜石深色 Obsidian Dark ─────────────────────────── */
+:root[data-theme="dark"] .sessionConfigModal .ant-modal-container,
+:root[data-theme="dark"] .sessionConfigModal .ant-modal-content,
+:root[data-theme="dark"] .sessionConfigModal .ant-modal-body,
+:root[data-theme="dark"] .sessionConfigFormPane {
+  background: var(--bg-surface) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .sessionConfigModal .ant-modal-header,
+:root[data-theme="dark"] .sessionConfigPreview,
+:root[data-theme="dark"] .sessionConfigModal .ant-modal-footer {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+}
+
+:root[data-theme="dark"] .sessionConfigModal .ant-modal-close {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .sessionPreviewHero,
+:root[data-theme="dark"] .sessionPreviewRow,
+:root[data-theme="dark"] .sessionPreviewSecurity,
+:root[data-theme="dark"] .sessionGlobalProxyDetail,
+:root[data-theme="dark"] .sessionProxyPanel,
+:root[data-theme="dark"] .sessionGroupSelectPopup .sessionGroupCreatePanel {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .sessionPreviewRow:hover,
+:root[data-theme="dark"] .sessionPreviewRow.is-complete {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border-strong) !important;
+}
+
+:root[data-theme="dark"] .sessionPreviewServerIcon,
+:root[data-theme="dark"] .sessionPreviewTags > span,
+:root[data-theme="dark"] .sessionPreviewProgress,
+:root[data-theme="dark"] .sessionPreviewStep,
+:root[data-theme="dark"] .sessionPreviewSecurity > span,
+:root[data-theme="dark"] .sessionConfigSectionTitle > span,
+:root[data-theme="dark"] .sessionRouteIcon,
+:root[data-theme="dark"] .sessionConfigFooterStatusIcon,
+:root[data-theme="dark"] .sessionConfigModal .sessionAuthSwitch {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-secondary) !important;
+}
+
+:root[data-theme="dark"] .sessionConfigModal .sessionAuthSwitch .ant-radio-button-wrapper-checked,
+:root[data-theme="dark"] .sessionConfigModal .sessionRouteOptions .ant-radio-button-wrapper-checked {
+  background: var(--accent-dim) !important;
+  border-color: var(--accent) !important;
+  color: var(--accent-hover) !important;
+}
+
+:root[data-theme="dark"] .sessionConfigModal .sessionRouteOptions .ant-radio-button-wrapper {
+  background: var(--bg-raised) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .sessionConfigModal .ant-input,
+:root[data-theme="dark"] .sessionConfigModal .ant-input-affix-wrapper,
+:root[data-theme="dark"] .sessionConfigModal .ant-input-number,
+:root[data-theme="dark"] .sessionConfigModal .ant-select-selector {
+  background: #0d1320 !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .sessionConfigHeaderCopy strong,
+:root[data-theme="dark"] .sessionPreviewName,
+:root[data-theme="dark"] .sessionPreviewRow strong,
+:root[data-theme="dark"] .sessionConfigSectionTitle > strong,
+:root[data-theme="dark"] .sessionConfigModal .ant-form-item-label > label,
+:root[data-theme="dark"] .sessionGlobalProxyDetail strong {
+  color: var(--text-primary) !important;
+}
+
+:root[data-theme="dark"] .sessionConfigFooterActions .ant-btn:not(.ant-btn-primary) {
+  background: var(--bg-overlay) !important;
+  border-color: var(--border) !important;
+  color: var(--text-primary) !important;
+}

@@ -1,10 +1,11 @@
 import "../styles/modals/modal-logs.css";
-import { CheckOutlined, CopyOutlined, FilterOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from "@ant-design/icons";
-import { Alert, Button, ConfigProvider, Empty, Input, Pagination, Popover, Select, Spin, Tooltip, theme } from "antd";
+import { CheckOutlined, CopyOutlined, FilterOutlined, MoonOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SunOutlined } from "@ant-design/icons";
+import { Alert, Button, ConfigProvider, Empty, Input, Pagination, Popover, Select, Spin, Tooltip } from "antd";
 import zhCN from "antd/locale/zh_CN";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { appApi, type ApiLogEntry } from "../api/appApi";
 import { appEvents } from "../api/appEvents";
+import { buildAppTheme, useAppTheme } from "../app/appTheme";
 import { writeClipboardText } from "../lib/clipboard";
 import { getErrorMessage } from "../lib/configMapping";
 import { apiLogEntryKey, filterApiLogEntries, mergeApiLogEntries, type ApiLogStatusFilter } from "../lib/apiLogEntries";
@@ -15,6 +16,8 @@ import { ApiLogDetailModal, ApiLogStatus, ApiLogTypeBadge, formatApiLogDetail } 
 const PAGE_SIZE = 10;
 
 export function LogWindowApp() {
+  const { mode: themeMode, isDark, toggleMode } = useAppTheme();
+  const antdTheme = useMemo(() => buildAppTheme(themeMode), [themeMode]);
   const [logs, setLogs] = useState<ApiLogEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -96,7 +99,7 @@ export function LogWindowApp() {
   }
 
   return (
-    <ConfigProvider locale={zhCN} theme={{ algorithm: theme.defaultAlgorithm, token: { colorPrimary: "#3973f6", borderRadius: 8, fontFamily: '"Segoe UI", "Microsoft YaHei", sans-serif' } }}>
+    <ConfigProvider locale={zhCN} theme={antdTheme}>
       <main className="logWindow">
         <header className="logWindowHeader">
           <div className="logWindowHeading">
@@ -117,6 +120,7 @@ export function LogWindowApp() {
               <Button className={filterCount ? "logFilterButton is-active" : "logFilterButton"} icon={<FilterOutlined />}>筛选{filterCount > 0 ? ` · ${filterCount}` : ""}</Button>
             </Popover>
             <span className="logWindowCount">{logs.length} 条记录</span>
+            <Tooltip title={isDark ? "切换至晴空浅色" : "切换至曜石深色"}><Button type="text" aria-label={isDark ? "切换至浅色模式" : "切换至深色模式"} icon={isDark ? <SunOutlined /> : <MoonOutlined />} onClick={toggleMode} /></Tooltip>
             <Tooltip title="刷新日志"><Button type="text" aria-label="刷新日志" icon={<ReloadOutlined />} loading={loading} onClick={() => void loadLogs()} /></Tooltip>
             <Tooltip title={copyError ? "复制失败，请重试" : copied ? "已复制" : "复制当前筛选的全部日志"}><Button type="text" aria-label="复制日志" className={copied ? "is-copied" : ""} icon={copied ? <CheckOutlined /> : <CopyOutlined />} disabled={!filtered.length} onClick={() => void copyLogs()} /></Tooltip>
           </div>

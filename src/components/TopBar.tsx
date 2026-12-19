@@ -4,13 +4,16 @@ import {
   FullscreenExitOutlined,
   LeftOutlined,
   MinusOutlined,
+  MoonOutlined,
   ProfileOutlined,
   RightOutlined,
   SettingOutlined,
+  SunOutlined,
 } from "@ant-design/icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { App as AntdApp, Badge, Button, Dropdown, Space, Tooltip } from "antd";
 import type { MenuProps } from "antd";
+import { useAppTheme } from "../app/themeMode";
 import { isTauriRuntime } from "../api/runtime";
 import type { ConnectionState, RemoteSession, TransferInfo } from "../types";
 
@@ -28,7 +31,7 @@ interface TopBarProps {
   transfers: TransferInfo[];
 }
 
-export function TopBar({
+export const TopBar = memo(function TopBar({
   tabSessions,
   activeSessionId,
   onActivate,
@@ -42,6 +45,7 @@ export function TopBar({
   transfers,
 }: TopBarProps) {
   const { modal } = AntdApp.useApp();
+  const { isDark, toggleMode } = useAppTheme();
   const activeTransferTotal = activeTransferCount(transfers);
   const tabsViewportRef = useRef<HTMLDivElement>(null);
   const disconnectConfirmationRef = useRef<string | null>(null);
@@ -334,7 +338,16 @@ export function TopBar({
       </div>
 
       <div className="topBarRight">
-        <Space size={4} className="toolbar">
+        <Space size={6} className="toolbar">
+          <Tooltip title={isDark ? "切换至晴空浅色" : "切换至曜石深色"} placement="bottom">
+            <Button
+              aria-label={isDark ? "切换至浅色模式" : "切换至深色模式"}
+              className="themeToggleToolbarButton"
+              icon={isDark ? <SunOutlined /> : <MoonOutlined />}
+              size="small"
+              onClick={toggleMode}
+            />
+          </Tooltip>
           <Tooltip title={activeTransferTotal > 0 ? `传输进行中 · ${activeTransferTotal} 条` : "传输列表"} placement="bottom">
             <Badge size="small" count={activeTransferTotal} offset={[-2, 2]}>
               <Button
@@ -382,7 +395,12 @@ export function TopBar({
       </div>
     </header>
   );
-}
+}, (prev, next) => (
+  prev.tabSessions === next.tabSessions
+  && prev.activeSessionId === next.activeSessionId
+  && prev.connectingSessionIds === next.connectingSessionIds
+  && prev.transfers === next.transfers
+));
 
 function sessionState(session: RemoteSession, connectingSessionIds: ReadonlySet<string>): ConnectionState {
   return connectingSessionIds.has(session.id) ? "connecting" : session.state;

@@ -253,17 +253,15 @@ body.isResizingQuickCommandDock * {
   overflow-y: auto;
   padding: 8px 3px 2px 1px;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: rgba(99, 102, 241, .3) transparent;
+  /* 完全隐藏滚动条（保留滚轮/触控板滑动能力，聚焦或悬停均不显示） */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .quickCommandCardList::-webkit-scrollbar {
-  width: 5px;
-}
-
-.quickCommandCardList::-webkit-scrollbar-thumb {
-  border-radius: 999px;
-  background: rgba(99, 102, 241, .28);
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 .quickCommandCard {

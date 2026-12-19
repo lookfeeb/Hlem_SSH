@@ -13,7 +13,7 @@ import {
   WarningOutlined,
 } from "@ant-design/icons";
 import { App as AntdApp, Button, Form, Input, InputNumber, Modal, Popconfirm, Segmented, Select, Switch, Tooltip } from "antd";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { AppSettings, BackupRecord, BackupSettings } from "../types";
 import { defaultBackupSettings } from "../api/vaultApi";
 import { getErrorMessage } from "../lib/configMapping";
@@ -43,7 +43,7 @@ type PartialCloudBackupSettings = Partial<BackupSettings["cloud"]> & {
 };
 type PartialBackupSettings = Partial<BackupSettings> & { cloud?: PartialCloudBackupSettings };
 
-export function BackupModal({
+export const BackupModal = memo(function BackupModal({
   open,
   busy,
   settings,
@@ -413,10 +413,7 @@ export function BackupModal({
       closable={!busy}
       keyboard={!busy}
       maskClosable={!busy}
-      destroyOnHidden
       centered
-      transitionName="helm-modal-motion"
-      maskTransitionName="helm-mask-motion"
       width={1120}
     >
       <Form
@@ -755,7 +752,16 @@ export function BackupModal({
       </Form>
     </Modal>
   );
-}
+}, (prev, next) => {
+  // 备份弹窗关闭状态下直接跳过重渲染
+  if (!prev.open && !next.open) return true;
+  return (
+    prev.open === next.open
+    && prev.busy === next.busy
+    && prev.settings === next.settings
+    && prev.records === next.records
+  );
+});
 
 function BackupRecordColGroup() {
   return (
