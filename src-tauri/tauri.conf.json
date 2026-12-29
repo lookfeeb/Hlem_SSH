@@ -12,6 +12,7 @@
     "windows": [
       {
         "label": "main",
+        "create": false,
         "url": "index.html",
         "title": "HelM",
         "width": 1520,

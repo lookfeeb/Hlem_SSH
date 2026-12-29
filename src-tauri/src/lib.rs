@@ -169,7 +169,18 @@ pub fn run() {
             app.manage(state);
             spawn_api_server_autostart(app.handle().clone());
             spawn_auto_backup_scheduler(app.handle().clone());
-            configure_main_window(app);
+            // Tauri creates automatic windows before setup. A fast WebView can
+            // send frontend_ready while AppState or even the splash is missing.
+            let main_config = app
+                .config()
+                .app
+                .windows
+                .iter()
+                .find(|config| config.label == "main")
+                .ok_or("缺少主窗口配置")?;
+            let main =
+                tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?.build()?;
+            configure_main_window(main);
             create_tray(app)?;
             Ok(())
         })
@@ -297,22 +308,20 @@ fn handle_exit_requested(app: &tauri::AppHandle, code: Option<i32>, api: ExitReq
     });
 }
 
-fn configure_main_window(app: &mut tauri::App) {
-    if let Some(window) = app.get_webview_window("main") {
-        // Debug builds can persist an attached WebView2 inspector between runs.
-        // Its viewport ruler renders a "width x height" overlay during window
-        // changes, so keep the application window free of that developer UI.
-        #[cfg(debug_assertions)]
-        window.close_devtools();
-        log_window_result("center main window", window.center());
-        let close_window = window.clone();
-        window.on_window_event(move |event| {
-            if let WindowEvent::CloseRequested { api, .. } = event {
-                api.prevent_close();
-                log_window_result("hide main window on close request", close_window.hide());
-            }
-        });
-    }
+fn configure_main_window(window: tauri::WebviewWindow) {
+    // Debug builds can persist an attached WebView2 inspector between runs.
+    // Its viewport ruler renders a "width x height" overlay during window
+    // changes, so keep the application window free of that developer UI.
+    #[cfg(debug_assertions)]
+    window.close_devtools();
+    log_window_result("center main window", window.center());
+    let close_window = window.clone();
+    window.on_window_event(move |event| {
+        if let WindowEvent::CloseRequested { api, .. } = event {
+            api.prevent_close();
+            log_window_result("hide main window on close request", close_window.hide());
+        }
+    });
 }
 
 fn log_window_result<T, E: std::fmt::Display>(action: &str, result: Result<T, E>) {
