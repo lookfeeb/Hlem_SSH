@@ -1,14 +1,14 @@
+import { useRef, type MutableRefObject } from "react";
+import { confirmOverwrite } from "./confirmOverwrite";
 import { remoteApi } from "../api/remoteApi";
 import { getErrorCode, getErrorMessage } from "../lib/configMapping";
 import { useMountedRef } from "../lib/reactLifecycle";
 import { mergeTransferInfo, replaceRetriedTransfer } from "../lib/transferRecords";
-import type { MutableRefObject } from "react";
-import type { RemoteSession, TransferHistorySnapshot, TransferInfo } from "../types";
+import type { RemoteSession, TransferInfo } from "../types";
 
 type TransferStateApi = {
   transfersRef: MutableRefObject<TransferInfo[]>;
   setPersistedTransfers: (updater: TransferInfo[] | ((current: TransferInfo[]) => TransferInfo[])) => void;
-  applyTransferHistorySnapshot: (snapshot: TransferHistorySnapshot) => void;
 };
 
 type UseTransferActionsOptions = TransferStateApi & {
@@ -21,11 +21,11 @@ export function useTransferActions({
   sessionsRef,
   transfersRef,
   setPersistedTransfers,
-  applyTransferHistorySnapshot,
   activeSessionId,
   appendTerminal,
 }: UseTransferActionsOptions) {
   const mountedRef = useMountedRef();
+  const retryingRef = useRef(new Set<string>());
 
   function upsertTransfer(payload: TransferInfo) {
     if (!mountedRef.current) return;
@@ -109,37 +109,33 @@ export function useTransferActions({
       appendTerminal(targetSession?.id ?? activeSessionId, "error", "目标终端未连接，无法重试传输");
       return;
     }
+    if (retryingRef.current.has(transferId)) return;
+    retryingRef.current.add(transferId);
+    const sftpId = targetSession.sftpId;
     try {
-      const next =
-        targetSession.sftpId === transfer.sftpId
-          ? await retryExistingTransfer(transfer)
-          : await restartTransferOnSession(transfer, targetSession.sftpId);
-      if (!mountedRef.current) return;
-      setPersistedTransfers((current) => replaceRetriedTransfer(current, transferId, next));
+      let next: TransferInfo;
+      try {
+        next = await remoteApi.retryTransfer(transferId, sftpId);
+      } catch (error) {
+        if (getErrorCode(error) !== "transferNeedsOverwrite" || !mountedRef.current) throw error;
+        const target = transfer.direction === "upload" ? transfer.remotePath : transfer.localPath;
+        const location = transfer.direction === "upload" ? "远端" : "本地";
+        if (!(await confirmOverwrite(location + "文件已存在，是否覆盖？\n" + target))) return;
+        if (!mountedRef.current || !transfersRef.current.some((item) => item.transferId === transferId)) return;
+        const current = sessionForTransfer(transfer);
+        if (current?.sftpId !== sftpId || current.state !== "connected") {
+          throw new Error("当前 SFTP 会话已变化，请重新确认");
+        }
+        next = await remoteApi.retryTransfer(transferId, sftpId, true);
+      }
+      if (mountedRef.current) {
+        setPersistedTransfers((current) => replaceRetriedTransfer(current, transferId, next));
+      }
     } catch (error) {
       if (mountedRef.current) appendTerminal(targetSession.id, "error", getErrorMessage(error));
+    } finally {
+      retryingRef.current.delete(transferId);
     }
-  }
-
-  async function retryExistingTransfer(transfer: TransferInfo) {
-    try {
-      return await remoteApi.retryTransfer(transfer.transferId);
-    } catch (error) {
-      if (!isMissingTransferError(error)) throw error;
-      const targetSession = sessionForTransfer(transfer);
-      if (!targetSession?.sftpId) throw error;
-      return restartTransferOnSession(transfer, targetSession.sftpId);
-    }
-  }
-
-  function restartTransferOnSession(transfer: TransferInfo, sftpId: string) {
-    return transfer.direction === "upload"
-      ? remoteApi.upload(sftpId, transfer.localPath, transfer.remotePath, true, true, true)
-      : remoteApi.download(sftpId, transfer.remotePath, transfer.localPath, true, true);
-  }
-
-  function isMissingTransferError(error: unknown) {
-    return getErrorCode(error) === "notFound" && /传输任务/.test(getErrorMessage(error));
   }
 
   async function removeTransfer(transferId: string) {
@@ -147,8 +143,11 @@ export function useTransferActions({
     if (!previous) return;
     setPersistedTransfers((current) => current.filter((transfer) => transfer.transferId !== transferId));
     try {
-      const snapshot = await remoteApi.removeTransfer(transferId);
-      if (mountedRef.current) applyTransferHistorySnapshot(snapshot);
+      // Only this ID was removed. A returned history snapshot can predate newer events.
+      await remoteApi.removeTransfer(transferId);
+      if (mountedRef.current) {
+        setPersistedTransfers((current) => current.filter((item) => item.transferId !== transferId));
+      }
     } catch (error) {
       if (!mountedRef.current) return;
       setPersistedTransfers((current) =>

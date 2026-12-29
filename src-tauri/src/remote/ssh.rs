@@ -841,8 +841,10 @@ async fn exec_stream_with_channel_inner(
         return Err(error);
     }
 
-    let mut stdout = BoundedOutput::new(max_output_bytes);
-    let mut stderr = BoundedOutput::new(max_output_bytes);
+    // JobRecord owns the bounded text tails. The streaming transport only
+    // needs raw byte counts and truncation metadata.
+    let mut stdout_bytes = 0u64;
+    let mut stderr_bytes = 0u64;
     let mut stdout_decoder = Utf8StreamDecoder::default();
     let mut stderr_decoder = Utf8StreamDecoder::default();
     let mut pending_output = None;
@@ -879,7 +881,7 @@ async fn exec_stream_with_channel_inner(
                 };
                 match message {
                     ChannelMsg::Data { data } => {
-                        stdout.push(&data);
+                        stdout_bytes = stdout_bytes.saturating_add(data.len() as u64);
                         let text = stdout_decoder.push(&data);
                         if !text.is_empty() {
                             queue_stream_output(
@@ -891,7 +893,7 @@ async fn exec_stream_with_channel_inner(
                         }
                     }
                     ChannelMsg::ExtendedData { data, .. } => {
-                        stderr.push(&data);
+                        stderr_bytes = stderr_bytes.saturating_add(data.len() as u64);
                         let text = stderr_decoder.push(&data);
                         if !text.is_empty() {
                             queue_stream_output(
@@ -937,9 +939,10 @@ async fn exec_stream_with_channel_inner(
     match stream_exit {
         StreamExit::Completed => {
             flush_stream_output(&output, &mut pending_output).await;
-            Ok(build_exec_result(
-                stdout,
-                stderr,
+            Ok(build_stream_result(
+                stdout_bytes,
+                stderr_bytes,
+                max_output_bytes,
                 exit_status,
                 started.elapsed().as_millis(),
                 false,
@@ -947,7 +950,7 @@ async fn exec_stream_with_channel_inner(
         }
         StreamExit::TimedOut => {
             let timeout_text = "命令执行超时";
-            stderr.push_line(timeout_text);
+            stderr_bytes = stderr_bytes.saturating_add(timeout_text.len() as u64);
             queue_stream_output(
                 &output,
                 &mut pending_output,
@@ -955,9 +958,10 @@ async fn exec_stream_with_channel_inner(
             )
             .await;
             flush_stream_output(&output, &mut pending_output).await;
-            Ok(build_exec_result(
-                stdout,
-                stderr,
+            Ok(build_stream_result(
+                stdout_bytes,
+                stderr_bytes,
+                max_output_bytes,
                 Some(124),
                 started.elapsed().as_millis(),
                 true,
@@ -1016,6 +1020,30 @@ fn stream_chunk_len(chunk: &ExecStreamChunk) -> usize {
     }
 }
 
+fn build_stream_result(
+    stdout_bytes: u64,
+    stderr_bytes: u64,
+    max_output_bytes: usize,
+    exit_status: Option<u32>,
+    duration_ms: u128,
+    timed_out: bool,
+) -> ExecResult {
+    ExecResult {
+        stdout: String::new(),
+        stderr: String::new(),
+        stdout_bytes,
+        stderr_bytes,
+        output_truncated: stdout_bytes.max(stderr_bytes) > max_output_bytes as u64,
+        exit_status,
+        duration_ms,
+        execution_ms: duration_ms,
+        channel_open_ms: 0,
+        connection_ms: 0,
+        queue_ms: 0,
+        timed_out,
+    }
+}
+
 fn build_exec_result(
     stdout: BoundedOutput,
     stderr: BoundedOutput,
@@ -1028,16 +1056,15 @@ fn build_exec_result(
     ExecResult {
         stdout,
         stderr,
-        stdout_bytes,
-        stderr_bytes,
         output_truncated: stdout_truncated || stderr_truncated,
-        exit_status,
-        duration_ms,
-        execution_ms: duration_ms,
-        channel_open_ms: 0,
-        connection_ms: 0,
-        queue_ms: 0,
-        timed_out,
+        ..build_stream_result(
+            stdout_bytes,
+            stderr_bytes,
+            usize::MAX,
+            exit_status,
+            duration_ms,
+            timed_out,
+        )
     }
 }
 
@@ -1170,6 +1197,15 @@ mod tests {
         assert_eq!(text, "world");
         assert_eq!(bytes, 11);
         assert!(truncated);
+    }
+
+    #[test]
+    fn stream_result_keeps_counts_without_buffering_another_copy() {
+        let result = super::build_stream_result(1024, 1025, 1024, Some(0), 42, false);
+        assert!(result.stdout.is_empty() && result.stderr.is_empty());
+        assert_eq!((result.stdout_bytes, result.stderr_bytes), (1024, 1025));
+        assert!(result.output_truncated);
+        assert!(!super::build_stream_result(1024, 0, 1024, Some(0), 42, false).output_truncated);
     }
 
     #[test]

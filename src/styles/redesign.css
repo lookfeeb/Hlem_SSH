@@ -2005,19 +2005,6 @@ body.isResizing .splitBottom {
   color: #64748b !important;
 }
 
-:root[data-theme="dark"] .fileDialogTypeOption,
-:root[data-theme="dark"] .fileDialogTargetCard,
-:root[data-theme="dark"] .fileDialogHint {
-  background: #141d30 !important;
-  border-color: var(--border) !important;
-  color: var(--text-primary) !important;
-}
-
-:root[data-theme="dark"] .fileDialogTypeOption.is-active {
-  background: var(--accent-dim) !important;
-  border-color: var(--accent) !important;
-}
-
 /* ─── 原生高速目录树与文件表格 GPU 合成丝滑滚动 ───────────────────────────── */
 .nativePathTree {
   display: flex;

@@ -55,12 +55,25 @@ export function mergeTransferInfo(current: TransferInfo, incoming: TransferInfo)
   return incoming;
 }
 
-export function mergeClearedTransferSnapshot(
-  current: TransferInfo[],
-  retained: TransferInfo[],
+// 快照负责补齐历史。请求期间新增或变更的任务以实时进度为准，已移除的 ID 不再恢复。
+export function mergeTransferSnapshot(
+  before: readonly TransferInfo[],
+  current: readonly TransferInfo[],
+  snapshot: readonly TransferInfo[],
 ): TransferInfo[] {
-  const retainedIds = new Set(retained.map((transfer) => transfer.transferId));
-  return current.filter((transfer) => retainedIds.has(transfer.transferId) || isActiveTransfer(transfer));
+  if (before === current) return [...snapshot];
+  const baseline = new Map(before.map((item) => [item.transferId, item]));
+  const merged = new Map(snapshot.map((item) => [item.transferId, item]));
+  for (const item of current) {
+    const id = item.transferId;
+    const previous = baseline.get(id);
+    baseline.delete(id);
+    if (previous === item) continue;
+    const saved = merged.get(id);
+    merged.set(id, saved ? mergeTransferInfo(saved, item) : item);
+  }
+  for (const id of baseline.keys()) merged.delete(id);
+  return [...merged.values()];
 }
 
 export function replaceRetriedTransfer(
@@ -85,9 +98,16 @@ function transferStatusRank(status: TransferInfo["status"]) {
   return 0;
 }
 
-function transferUpdatedAt(transfer: TransferInfo) {
-  const value = Date.parse(transfer.updatedAt || transfer.createdAt);
-  return Number.isFinite(value) ? value : 0;
+const transferTimes = new WeakMap<TransferInfo, { source: string; time: number }>();
+
+export function transferUpdatedAt(transfer: TransferInfo) {
+  const source = transfer.updatedAt || transfer.createdAt;
+  const cached = transferTimes.get(transfer);
+  if (cached && cached.source === source) return cached.time;
+  const value = Date.parse(source);
+  const time = Number.isFinite(value) ? value : 0;
+  transferTimes.set(transfer, { source, time });
+  return time;
 }
 
 export function transferStatusText(transfer: TransferInfo) {
@@ -112,7 +132,6 @@ export function transferStatusTone(transfer: TransferInfo) {
 export function transferProgressStatus(transfer: TransferInfo) {
   if (isTransferDone(transfer)) return "success";
   if (transfer.status === "failed" || transfer.status === "canceled") return "exception";
-  if (transfer.status === "completed") return "success";
   return "active";
 }
 
@@ -151,7 +170,7 @@ export function applyFileSaveResult(
 ) {
   return records.map((record) => (
     record.id === recordId && record.attempt === attempt
-      ? { ...record, ...patch }
+      ? { ...record, ...patch, content: patch.status === "success" ? "" : record.content }
       : record
   ));
 }
@@ -163,7 +182,10 @@ export function beginFileSaveRetry(
 ): { records: FileSaveRecord[]; retry: FileSaveRecord | null } {
   const index = records.findIndex((record) => record.id === recordId);
   const current = index >= 0 ? records[index] : undefined;
-  if (!current || current.status === "saving") return { records, retry: null };
+  if (!current || current.status !== "failed" || current.superseded ||
+      records.some((item) => item.targetKey === current.targetKey && item.status === "saving")) {
+    return { records, retry: null };
+  }
   const retry: FileSaveRecord = {
     ...current,
     attempt: current.attempt + 1,

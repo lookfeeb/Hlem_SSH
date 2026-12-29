@@ -471,7 +471,13 @@ function FileManagerView({
   const path = normalizePath(session.currentPath);
   const canUseFiles = session.state === "connected" && Boolean(session.sftpId);
   const canRefreshFiles = canUseFiles || (session.state === "connected" && Boolean(session.connectionId));
-  const allFiles = useMemo(() => sortRemoteEntries(session.files), [session.files]);
+  const filesMatchCurrentPath = Boolean(
+    session.filesPath && normalizePath(session.filesPath) === path,
+  );
+  const allFiles = useMemo(
+    () => filesMatchCurrentPath ? sortRemoteEntries(session.files) : [],
+    [filesMatchCurrentPath, session.files],
+  );
   const lowerSearchText = searchText.toLowerCase();
   const files = useMemo(
     () => (lowerSearchText ? allFiles.filter((file) => file.name.toLowerCase().includes(lowerSearchText)) : allFiles),
@@ -491,11 +497,10 @@ function FileManagerView({
   useEffect(() => {
     effectiveColumnWidthsRef.current = effectiveColumnWidths;
   }, [effectiveColumnWidths]);
-  const filesMatchCurrentPath = Boolean(
-    session.filesPath && normalizePath(session.filesPath) === path,
-  );
-  const directoryChanging = canUseFiles && (filesLoading || !filesMatchCurrentPath);
-  const tableLoading = searching || refreshing || directoryChanging;
+  const tableLoading = searching || refreshing || (canUseFiles && filesLoading);
+  const emptyText = !canUseFiles ? "SFTP 可用后显示文件"
+    : !filesMatchCurrentPath ? "当前目录尚未加载，请刷新重试"
+    : searchText ? "无匹配文件" : "目录为空";
   const treeData = useMemo(
     () => (
       dialog && (dialog.kind === "copy" || dialog.kind === "move")
@@ -725,9 +730,9 @@ function FileManagerView({
       updateDirectoryExpandedKeys(nextExpandedKeys);
     }
     if (path !== "/" && !directoryEntries["/"]) void loadDirectory("/");
-  }, [allFiles, canUseFiles, path, directoryEntries]);
+  }, [allFiles, canUseFiles, filesMatchCurrentPath, path, directoryEntries]);
 
-  async function loadDirectory(directoryPath: string, force = false) {
+  async function loadDirectory(directoryPath: string, force = false, errorMode: "notify" | "throw" = "notify") {
     // 展开事件会先同步更新 expandedKeys 的 ref，再触发目录加载；此时 React
     // 还没提交新一轮渲染，完整的 view identity 必然暂时不一致。目录请求只需
     // 绑定当前会话/SFTP，结果落地时下方的请求身份检查仍会拦截真正的旧请求。
@@ -759,6 +764,7 @@ function FileManagerView({
         directoryStateSftpIdRef.current === requestSftpId &&
         directoryRequestTrackerRef.current.isCurrent(requestKey, requestSeq)
       ) {
+        if (errorMode === "throw") throw error;
         message.error(getErrorMessage(error));
       }
     } finally {
@@ -1206,6 +1212,7 @@ function FileManagerView({
     void onFileOperation(operation)
       .then(async (affectedDirectories) => {
         if (
+          affectedDirectories.length === 0 ||
           !mountedRef.current
           || sessionIdRef.current !== requestSessionId
           || directoryStateSftpIdRef.current !== requestSftpId
@@ -1218,7 +1225,7 @@ function FileManagerView({
             const normalizedDirectory = normalizePath(directory);
             return normalizedDirectory === pathRef.current
               ? onRefresh()
-              : loadDirectory(normalizedDirectory, true);
+              : loadDirectory(normalizedDirectory, true, "throw");
           }),
         );
         if (
@@ -1229,10 +1236,11 @@ function FileManagerView({
           message.destroy(key);
           return;
         }
-        message.open({ key, type: "success", content: `${label}完成`, duration: 2.5 });
         const refreshFailure = refreshResults.find((result) => result.status === "rejected");
         if (refreshFailure?.status === "rejected") {
-          message.warning(`${label}已完成，但目录刷新失败：${getErrorMessage(refreshFailure.reason)}`);
+          message.open({ key, type: "warning", content: `${label}已完成，但目录刷新失败：${getErrorMessage(refreshFailure.reason)}`, duration: 4 });
+        } else {
+          message.open({ key, type: "success", content: `${label}完成`, duration: 2.5 });
         }
       })
       .catch((error) => {
@@ -1798,7 +1806,7 @@ function FileManagerView({
                 style: { cursor: entry.fileType === "directory" ? "pointer" : "default" },
               })}
               scroll={tableScroll}
-              locale={{ emptyText: canUseFiles ? (searchText ? "无匹配文件" : "目录为空") : "SFTP 可用后显示文件" }}
+              locale={{ emptyText: tableLoading ? null : emptyText }}
             />
             <Dropdown
               key={contextMenu ? `${contextMenu.entry.path}:${contextMenu.x}:${contextMenu.y}` : "file-context-menu-closed"}

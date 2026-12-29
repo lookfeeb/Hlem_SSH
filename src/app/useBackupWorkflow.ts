@@ -66,9 +66,13 @@ export function useBackupWorkflow({
 
   async function runConfiguredBackup() {
     await runBackupOperation(async () => {
-      const snapshot = await vaultApi.backupRunNow();
+      const [snapshot, failures] = await vaultApi.backupRunNow();
       if (!mountedRef.current) return;
       applyConfigSnapshot(snapshot);
+      if (failures.length > 0) {
+        const targets = failures.map((kind) => kind === "local" ? "本地" : kind.toUpperCase());
+        throw new Error(targets.join("、") + "备份失败，请查看备份记录");
+      }
     });
   }
 

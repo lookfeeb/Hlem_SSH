@@ -148,6 +148,8 @@ pub struct ApiServerState {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ApiLogEntry {
+    #[serde(default)]
+    pub id: String,
     pub timestamp: String,
     pub action: String,
     pub detail: String,
@@ -403,6 +405,7 @@ async fn push_log_with_response(
     response: Option<String>,
 ) {
     let entry = ApiLogEntry {
+        id: uuid::Uuid::new_v4().to_string(),
         timestamp: Utc::now().format("%Y-%m-%d %H:%M:%S").to_string(),
         action: action.to_string(),
         detail: detail.to_string(),
@@ -433,8 +436,17 @@ pub(crate) async fn load_logs_from_file(path: &Path) -> Vec<ApiLogEntry> {
             return Vec::new();
         }
     };
-    match serde_json::from_slice(&content) {
-        Ok(logs) => logs,
+    match serde_json::from_slice::<Vec<ApiLogEntry>>(&content) {
+        Ok(mut logs) => {
+            // Legacy files can be loaded repeatedly while the server is stopped.
+            // Keep identical requests separate, with stable keys across reads.
+            for (index, entry) in logs.iter_mut().enumerate() {
+                if entry.id.is_empty() {
+                    entry.id = format!("legacy-{index}-{}", entry.timestamp);
+                }
+            }
+            logs
+        }
         Err(error) => {
             quarantine_invalid_api_logs(path, &error).await;
             Vec::new()
@@ -1240,6 +1252,20 @@ mod tests {
         }
         assert_eq!(limiter.global.available_permits(), 0);
         drop(permits);
+    }
+
+    #[tokio::test]
+    async fn old_log_ids_are_stable_and_distinct() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("logs.json");
+        let item = serde_json::json!({"timestamp":"2026-01-01","action":"exec","detail":"x","success":true,"durationMs":1});
+        tokio::fs::write(&path, serde_json::json!([item, item]).to_string())
+            .await
+            .unwrap();
+        let logs = super::load_logs_from_file(&path).await;
+        assert_ne!(logs[0].id, logs[1].id);
+        let second = super::load_logs_from_file(&path).await;
+        assert_eq!(logs[0].id, second[0].id);
     }
 
     #[tokio::test]

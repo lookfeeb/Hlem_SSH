@@ -559,7 +559,7 @@ function renderBackupRecord(record: BackupRecord, props: RenderRecordContext) {
 }
 
 function renderSaveRecord(record: FileSaveRecord, props: RenderRecordContext) {
-  const retryable = record.status === "failed";
+  const retryable = record.status === "failed" && !record.superseded;
   const removable = record.status !== "saving";
   return (
     <article className="transferListItem saveRecordItem" key={`save-${record.id}`}>
@@ -567,7 +567,7 @@ function renderSaveRecord(record: FileSaveRecord, props: RenderRecordContext) {
         <div className="transferListTitle">
           <strong title={record.path}>{record.name}</strong>
           <span>
-            编辑保存 · <span className={`saveRecordInlineStatus saveRecordInlineStatus-${record.status}`}>{saveStatusText(record.status)}</span>
+            编辑保存 · <span className={`saveRecordInlineStatus saveRecordInlineStatus-${record.status}`}>{record.superseded ? "已有更新版本" : saveStatusText(record.status)}</span>
           </span>
         </div>
         <div className="transferCardActions">

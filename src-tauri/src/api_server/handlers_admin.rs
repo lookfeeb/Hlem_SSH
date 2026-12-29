@@ -727,7 +727,19 @@ pub async fn rest_backup_run(
         crate::backup::remove_backup_target_best_effort(target, "REST backup record replacement")
             .await;
     }
-    push_log(&state, "rest/backup.run", "OK", true, elapsed_ms(start)).await;
+    let success = outcomes.iter().all(|record| record.status == "success");
+    push_log(
+        &state,
+        "rest/backup.run",
+        if success {
+            "OK"
+        } else {
+            "存在失败的备份目标"
+        },
+        success,
+        elapsed_ms(start),
+    )
+    .await;
     Ok(json_value(outcomes))
 }
 
@@ -748,24 +760,38 @@ pub async fn rest_backup_record_delete(
     require_auth(&state, &headers).await?;
     let ticket = state.config_mutations.ticket();
     let _operation_guard = state.backup_operation.lock().await;
-    let mutation_guard = state
+    let mut mutation_guard = state
         .config_mutations
         .lock(ticket)
         .await
         .map_err(map_config_mutation_error)?;
     require_auth(&state, &headers).await?;
     let start = std::time::Instant::now();
+    if query.delete_file {
+        let target = state
+            .vault
+            .lock()
+            .map_err(|_| lock_poisoned())?
+            .backup_deletion_target(&record_id)
+            .map_err(map_config_mutation_error)?;
+        if let Some(target) = target {
+            drop(mutation_guard);
+            crate::backup::remove_backup_target(target)
+                .await
+                .map_err(map_err_500)?;
+            mutation_guard = state
+                .config_mutations
+                .lock(ticket)
+                .await
+                .map_err(map_config_mutation_error)?;
+        }
+    }
     let delete_record_id = record_id.clone();
-    let delete_file = query.delete_file;
-    let (snap, delete_path) = vault_blocking(&state, move |store| {
-        store.delete_backup_record(&delete_record_id, delete_file)
+    let snap = vault_blocking(&state, move |store| {
+        store.delete_backup_record(&delete_record_id)
     })
     .await?;
     drop(mutation_guard);
-    if let Some(target) = delete_path {
-        crate::backup::remove_backup_target_best_effort(target, "REST backup record deletion")
-            .await;
-    }
     emit_config_changed(&state, &snap);
     push_log(
         &state,

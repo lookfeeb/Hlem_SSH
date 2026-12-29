@@ -67,7 +67,7 @@ try {
 
   $partsLabel = if ($Parts -gt 0) { [string]$Parts } else { "产品默认" }
   Write-Host "SFTP 性能测试：RTT=${LatencyMs}ms，文件=${SizeMiB}MiB，并行=${partsLabel}"
-  & cargo test `
+  & cargo test --lib `
     --manifest-path (Join-Path $projectRoot "src-tauri\Cargo.toml") `
     measures_parallel_sftp_transfer_throughput `
     -- `

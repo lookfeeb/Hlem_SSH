@@ -467,25 +467,36 @@ impl VaultStore {
         Ok((snapshot, cleanup_targets))
     }
 
-    pub fn delete_backup_record(
-        &mut self,
+    pub fn backup_deletion_target(
+        &self,
         record_id: &str,
-        delete_file: bool,
-    ) -> AppResult<(ConfigSnapshot, Option<BackupCleanupTarget>)> {
-        let mut cleanup_target = None;
-        let snapshot = self.mutate(|data| {
+    ) -> AppResult<Option<BackupCleanupTarget>> {
+        let data = &self.unlocked()?.data;
+        let record = data
+            .backup_records
+            .iter()
+            .find(|record| record.id == record_id)
+            .ok_or_else(|| AppError::NotFound(format!("备份记录 {record_id}")))?;
+        if record.status != "success" {
+            return Ok(None);
+        }
+        backup_cleanup_target(&data.settings.backup, record)
+            .map(Some)
+            .ok_or_else(|| {
+                AppError::InvalidInput("备份位置与当前配置不符，未删除文件或记录".into())
+            })
+    }
+
+    pub fn delete_backup_record(&mut self, record_id: &str) -> AppResult<ConfigSnapshot> {
+        self.mutate(|data| {
             let index = data
                 .backup_records
                 .iter()
                 .position(|record| record.id == record_id)
-                .ok_or_else(|| AppError::NotFound(format!("备份记录 {}", record_id)))?;
-            let record = data.backup_records.remove(index);
-            if delete_file {
-                cleanup_target = backup_cleanup_target(&data.settings.backup, &record);
-            }
+                .ok_or_else(|| AppError::NotFound(format!("备份记录 {record_id}")))?;
+            data.backup_records.remove(index);
             Ok(())
-        })?;
-        Ok((snapshot, cleanup_target))
+        })
     }
 
     pub fn session(&self, session_id: &str) -> AppResult<SessionConfig> {
@@ -1242,6 +1253,71 @@ mod tests {
     }
 
     #[test]
+    fn reject_indirect_group_cycle_without_changing_config() {
+        let mut store = VaultStore::new(store_path());
+        store.create("pass-123456").unwrap();
+        let input = |name: &str, parent_id| GroupInput {
+            name: name.into(),
+            parent_id,
+        };
+        let a = store
+            .create_group(input("A", None))
+            .unwrap()
+            .data
+            .groups
+            .last()
+            .unwrap()
+            .id
+            .clone();
+        let b = store
+            .create_group(input("B", Some(a.clone())))
+            .unwrap()
+            .data
+            .groups
+            .last()
+            .unwrap()
+            .id
+            .clone();
+        let before = store.create_group(input("C", Some(b))).unwrap();
+        let c = before.data.groups.last().unwrap().id.clone();
+        assert!(store.update_group(&a, input("A", Some(c))).is_err());
+        assert_eq!(store.snapshot().unwrap().data.groups, before.data.groups);
+    }
+
+    #[tokio::test]
+    async fn failed_backup_removal_can_be_retried_and_missing_file_is_idempotent() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut store = VaultStore::new(dir.path().join("vault"));
+        store.create("pass-123456").unwrap();
+        let mut settings = AppSettings::default();
+        settings.backup.local_directory = Some(dir.path().to_string_lossy().to_string());
+        store.settings_backup_update(settings.backup).unwrap();
+        let name = "HelM-backup-retry.zip";
+        let target = dir.path().join(name);
+        let record =
+            BackupRecord::success(name.into(), "local", target.to_string_lossy().into(), 1);
+        let id = record.id.clone();
+        store.add_backup_records(vec![record]).unwrap();
+        std::fs::create_dir(&target).unwrap();
+        let cleanup = store.backup_deletion_target(&id).unwrap().unwrap();
+        assert!(crate::backup::remove_backup_target(cleanup).await.is_err());
+        assert_eq!(store.backup_records().unwrap().len(), 1);
+        std::fs::remove_dir(&target).unwrap();
+        std::fs::write(&target, b"a").unwrap();
+        for _ in 0..2 {
+            let cleanup = store.backup_deletion_target(&id).unwrap().unwrap();
+            crate::backup::remove_backup_target(cleanup).await.unwrap();
+            assert!(!target.exists());
+        }
+        assert!(store
+            .delete_backup_record(&id)
+            .unwrap()
+            .data
+            .backup_records
+            .is_empty());
+    }
+
+    #[test]
     fn deleting_a_tampered_backup_record_never_authorizes_an_external_file() {
         let path = store_path();
         let mut store = VaultStore::new(path);
@@ -1258,9 +1334,10 @@ mod tests {
         let record_id = record.id.clone();
         store.add_backup_records(vec![record]).unwrap();
 
-        let (snapshot, delete_path) = store.delete_backup_record(&record_id, true).unwrap();
+        assert!(store.backup_deletion_target(&record_id).is_err());
+        assert_eq!(store.backup_records().unwrap().len(), 1);
+        let snapshot = store.delete_backup_record(&record_id).unwrap();
         assert!(snapshot.data.backup_records.is_empty());
-        assert!(delete_path.is_none());
     }
 
     #[test]

@@ -17,7 +17,7 @@ export const vaultApi = {
   snapshot: () => call<ConfigSnapshot>("config_snapshot", undefined, { retries: 1 }),
   backupExport: (path: string) => call<void>("vault_backup_export", { path }, { timeoutMs: 15 * 60_000 }),
   backupImport: (path: string) => call<ConfigSnapshot>("vault_backup_import", { path }, { timeoutMs: 15 * 60_000 }),
-  backupRunNow: () => call<ConfigSnapshot>("backup_run_now", undefined, { timeoutMs: 15 * 60_000 }),
+  backupRunNow: () => call<[ConfigSnapshot, string[]]>("backup_run_now", undefined, { timeoutMs: 15 * 60_000 }),
   backupRecordRestore: (recordId: string) =>
     call<ConfigSnapshot>("backup_record_restore", { recordId }, { timeoutMs: 15 * 60_000 }),
   backupRecordDelete: (recordId: string, deleteFile = false) =>

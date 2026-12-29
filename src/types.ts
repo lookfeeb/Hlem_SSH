@@ -195,6 +195,7 @@ export interface BackupRecord {
   fileName: string;
   targetKind: "local" | "webdav" | "s3" | "cloud";
   targetPath: string;
+  s3EndpointId?: string;
   size: number;
   status: "success" | "failed";
   error?: string | null;
@@ -358,6 +359,8 @@ export interface TransferHistorySnapshot {
 
 export interface FileSaveRecord {
   id: string;
+  targetKey: string;
+  superseded?: boolean;
   attempt: number;
   sessionId?: string | null;
   path: string;

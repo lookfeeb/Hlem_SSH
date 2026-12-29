@@ -55,7 +55,13 @@ pub fn backup_file_name() -> String {
 }
 
 pub async fn remove_backup_target_best_effort(target: BackupCleanupTarget, context: &str) {
-    let result = match &target {
+    if let Err(error) = remove_backup_target(target).await {
+        log::warn!("failed to remove backup target after {context}: {error}");
+    }
+}
+
+pub async fn remove_backup_target(target: BackupCleanupTarget) -> AppResult<()> {
+    match &target {
         BackupCleanupTarget::Local(path) => match tokio::fs::remove_file(path).await {
             Ok(()) => Ok(()),
             Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
@@ -63,9 +69,6 @@ pub async fn remove_backup_target_best_effort(target: BackupCleanupTarget, conte
         },
         BackupCleanupTarget::Webdav { config, target } => delete_webdav(config, target).await,
         BackupCleanupTarget::S3 { config, key } => delete_s3(config, key).await,
-    };
-    if let Err(error) = result {
-        log::warn!("failed to remove backup target after {context}: {target:?}: {error}");
     }
 }
 
@@ -137,9 +140,7 @@ async fn run_backup(
         && target_selected(target_kinds, &plan.settings.cloud.kind)
         && configured_cloud_backup(&plan.settings.cloud)
     {
-        outcomes.push(
-            upload_cloud_backup(&plan.settings.cloud, &plan.file_name, package.clone()).await,
-        );
+        outcomes.push(upload_cloud_backup(&plan.settings.cloud, &plan.file_name, package).await);
     }
     if outcomes.is_empty() {
         return Err(AppError::InvalidInput(
@@ -154,31 +155,38 @@ pub async fn merge_configured_backup_records(
     plan: &BackupRunPlan,
     backup_outcomes: Vec<BackupRecord>,
 ) -> Vec<BackupRecord> {
-    match list_configured_backup_records(&plan.settings).await {
-        Ok(mut records) => {
-            merge_backup_outcomes(&mut records, backup_outcomes);
-            records
+    let mut records = match list_configured_backup_records(&plan.settings).await {
+        Ok(mut listed) => {
+            // A storage listing only contains successful backups.
+            listed.extend(
+                plan.existing_records
+                    .iter()
+                    .filter(|r| r.status == "failed")
+                    .cloned(),
+            );
+            listed
         }
         Err(error) => {
             log::warn!("failed to refresh configured backup records: {error}");
-            let mut records = plan.existing_records.clone();
-            merge_backup_outcomes(&mut records, backup_outcomes);
-            records
+            plan.existing_records.clone()
         }
-    }
-}
-
-fn merge_backup_outcomes(records: &mut Vec<BackupRecord>, backup_outcomes: Vec<BackupRecord>) {
+    };
     for outcome in backup_outcomes {
         let already_listed = records.iter().any(|record| {
-            record.target_kind == outcome.target_kind
-                && record.target_path == outcome.target_path
-                && record.status == outcome.status
+            if outcome.status == "success" {
+                record.status == "success"
+                    && record.target_kind == outcome.target_kind
+                    && record.target_path == outcome.target_path
+                    && record.s3_endpoint_id == outcome.s3_endpoint_id
+            } else {
+                record.id == outcome.id
+            }
         });
         if !already_listed {
             records.push(outcome);
         }
     }
+    records
 }
 
 pub fn configured_local_backup_directory(settings: &BackupSettings) -> Option<PathBuf> {
@@ -220,7 +228,9 @@ pub fn auto_backup_due_target_kinds(
     }
     target_kinds
         .into_iter()
-        .filter(|target_kind| should_run_target_auto_backup(target_kind, interval, records))
+        .filter(|target_kind| {
+            should_run_target_auto_backup(settings, target_kind, interval, records)
+        })
         .collect()
 }
 
@@ -231,20 +241,43 @@ fn target_selected(target_kinds: Option<&[String]>, target_kind: &str) -> bool {
 }
 
 fn should_run_target_auto_backup(
+    settings: &BackupSettings,
     target_kind: &str,
     interval: ChronoDuration,
     records: &[BackupRecord],
 ) -> bool {
-    let last_success = records
-        .iter()
-        .filter(|record| record.status == "success" && record.target_kind == target_kind)
-        .filter_map(|record| DateTime::parse_from_rfc3339(&record.created_at).ok())
-        .map(|datetime| datetime.with_timezone(&Utc))
-        .max();
-    match last_success {
-        Some(last_success) => Utc::now().signed_duration_since(last_success) >= interval,
-        None => true,
-    }
+    let cutoff = Utc::now() - interval;
+    let directory =
+        configured_local_backup_directory(settings).and_then(|path| normalize_absolute_path(&path));
+
+    !records.iter().any(|record| {
+        record.status == "success"
+            && record.target_kind == target_kind
+            && DateTime::parse_from_rfc3339(&record.created_at).is_ok_and(|date| date > cutoff)
+            && match target_kind {
+                "local" => normalize_absolute_path(Path::new(&record.target_path))
+                    .and_then(|path| Some(paths_equal(path.parent()?, directory.as_deref()?)))
+                    .unwrap_or(false),
+                "webdav" => webdav_backup_delete_target(&settings.cloud.webdav, record).is_some(),
+                "s3" => s3_backup_delete_key(&settings.cloud.s3, record).is_some(),
+                _ => false,
+            }
+    })
+}
+
+fn matches_s3_endpoint(config: &S3BackupConfig, record: &BackupRecord) -> bool {
+    record
+        .s3_endpoint_id
+        .as_deref()
+        .is_none_or(|id| id == s3_endpoint_id(config))
+}
+
+fn s3_endpoint_id(config: &S3BackupConfig) -> String {
+    let endpoint = config.endpoint.trim().trim_end_matches('/');
+    let normalized = Url::parse(endpoint)
+        .map(|u| u.to_string())
+        .unwrap_or_else(|_| endpoint.to_owned());
+    format!("{:x}", Sha256::digest(normalized.as_bytes()))
 }
 
 fn backup_frequency_duration(frequency: &str) -> Option<ChronoDuration> {
@@ -349,7 +382,10 @@ pub async fn upload_cloud_backup(
             ),
         },
         "s3" => match upload_s3(&cloud.s3, file_name, bytes).await {
-            Ok(target) => BackupRecord::success(file_name.to_string(), "s3", target, size),
+            Ok(target) => BackupRecord {
+                s3_endpoint_id: Some(s3_endpoint_id(&cloud.s3)),
+                ..BackupRecord::success(file_name.to_string(), "s3", target, size)
+            },
             Err(error) => BackupRecord::failed(
                 file_name.to_string(),
                 "s3",
@@ -372,7 +408,12 @@ pub async fn download_cloud_backup(
 ) -> AppResult<Vec<u8>> {
     match record.target_kind.as_str() {
         "webdav" => download_webdav(&cloud.webdav, &record.target_path).await,
-        "s3" => download_s3(&cloud.s3, &record.target_path).await,
+        "s3" if matches_s3_endpoint(&cloud.s3, record) => {
+            download_s3(&cloud.s3, &record.target_path).await
+        }
+        "s3" => Err(AppError::InvalidInput(
+            "此备份属于其他 S3 服务地址，请切换回原地址后恢复".into(),
+        )),
         _ => Err(AppError::InvalidInput(
             "该备份记录不是可下载的云端备份".to_string(),
         )),
@@ -691,6 +732,7 @@ async fn list_s3_backups(config: &S3BackupConfig) -> AppResult<Vec<BackupRecord>
     };
     let payload_hash = hex::encode(Sha256::digest([]));
     let client = http_client(CLOUD_LIST_TIMEOUT)?;
+    let endpoint_id = s3_endpoint_id(config);
     let mut records = Vec::new();
     let mut continuation_token: Option<String> = None;
 
@@ -742,13 +784,10 @@ async fn list_s3_backups(config: &S3BackupConfig) -> AppResult<Vec<BackupRecord>
                 .map(|value| value.with_timezone(&Utc).to_rfc3339())
                 .unwrap_or_else(now_rfc3339);
             let target_path = format!("s3://{}/{}", config.bucket.trim(), key);
-            records.push(BackupRecord::listed(
-                file_name,
-                "s3",
-                target_path,
-                size,
-                created_at,
-            ));
+            records.push(BackupRecord {
+                s3_endpoint_id: Some(endpoint_id.clone()),
+                ..BackupRecord::listed(file_name, "s3", target_path, size, created_at)
+            });
         }
 
         let is_truncated = xml_text(&text, "IsTruncated")
@@ -757,8 +796,8 @@ async fn list_s3_backups(config: &S3BackupConfig) -> AppResult<Vec<BackupRecord>
         if !is_truncated {
             break;
         }
-        let Some(next_token) = xml_text(&text, "NextContinuationToken")
-            .filter(|value| !value.is_empty())
+        let Some(next_token) =
+            xml_text(&text, "NextContinuationToken").filter(|value| !value.is_empty())
         else {
             break;
         };
@@ -988,6 +1027,10 @@ fn webdav_backup_delete_target(
 }
 
 fn s3_backup_delete_key(config: &S3BackupConfig, record: &BackupRecord) -> Option<String> {
+    // Legacy records carry only the bucket and object key.
+    if !matches_s3_endpoint(config, record) {
+        return None;
+    }
     let key = s3_key_from_target(config, record.target_path.trim()).ok()?;
     let expected = join_object_key(&config.prefix, &record.file_name);
     if key == expected {
@@ -1343,6 +1386,70 @@ mod tests {
     }
 
     #[test]
+    fn automatic_backup_tracks_destination_changes() {
+        let mut settings = BackupSettings {
+            auto_enabled: true,
+            local_directory: Some("backups/./current".into()),
+            cloud: CloudBackupSettings {
+                auto_enabled: true,
+                enabled: true,
+                kind: "webdav".into(),
+                webdav: WebdavBackupConfig {
+                    endpoint: "https://dav.example/".into(),
+                    remote_path: "/current/".into(),
+                    ..Default::default()
+                },
+                s3: S3BackupConfig {
+                    endpoint: "https://s3.example".into(),
+                    region: "region".into(),
+                    bucket: "bucket".into(),
+                    prefix: "current".into(),
+                    access_key_id: "test".into(),
+                    secret_access_key: "test".into(),
+                    ..Default::default()
+                },
+            },
+            ..Default::default()
+        };
+        let records = [
+            BackupRecord::success("a.zip".into(), "local", "backups/current/a.zip".into(), 1),
+            BackupRecord::success(
+                "a.zip".into(),
+                "webdav",
+                "https://dav.example/current/a.zip".into(),
+                1,
+            ),
+            BackupRecord {
+                s3_endpoint_id: Some(s3_endpoint_id(&settings.cloud.s3)),
+                ..BackupRecord::success("a.zip".into(), "s3", "s3://bucket/current/a.zip".into(), 1)
+            },
+        ];
+        let due = |settings: &BackupSettings| auto_backup_due_target_kinds(settings, &records);
+        assert!(due(&settings).is_empty());
+        settings.local_directory = Some("backups/new".into());
+        settings.cloud.webdav.remote_path = "new".into();
+        assert_eq!(due(&settings), ["local", "webdav"]);
+        settings.auto_enabled = false;
+        settings.cloud.webdav.remote_path = "current".into();
+        settings.cloud.webdav.endpoint = "https://other.example".into();
+        assert_eq!(due(&settings), ["webdav"]);
+        settings.cloud.kind = "s3".into();
+        assert!(due(&settings).is_empty());
+        settings.cloud.s3.prefix = "new".into();
+        assert_eq!(due(&settings), ["s3"]);
+        settings.cloud.s3.prefix = "current".into();
+        settings.cloud.s3.bucket = "new".into();
+        assert_eq!(due(&settings), ["s3"]);
+        settings.cloud.s3.bucket = "bucket".into();
+        settings.cloud.s3.endpoint = "https://other.example".into();
+        assert_eq!(due(&settings), ["s3"]);
+        assert!(s3_backup_delete_key(&settings.cloud.s3, &records[2]).is_none());
+        let mut legacy = records[2].clone();
+        legacy.s3_endpoint_id = None;
+        assert!(auto_backup_due_target_kinds(&settings, &[legacy]).is_empty());
+    }
+
+    #[test]
     fn auto_backup_due_target_kinds_are_per_target() {
         let old = (Utc::now() - ChronoDuration::days(2)).to_rfc3339();
         let recent = Utc::now().to_rfc3339();
@@ -1510,6 +1617,33 @@ mod tests {
             1
         );
         assert!(merged.iter().any(|record| record.status == "failed"));
+    }
+
+    #[tokio::test]
+    async fn repeated_cloud_failures_survive_refresh_and_listing_errors() {
+        let dir = tempdir().unwrap();
+        let invalid = dir.path().join("file");
+        tokio::fs::write(&invalid, b"fixture").await.unwrap();
+        for (kind, target) in [("webdav", "https://example.com"), ("s3", "bucket")] {
+            let old = BackupRecord::failed("old.zip".into(), kind, target.into(), "timeout".into());
+            let new = BackupRecord::failed("new.zip".into(), kind, target.into(), "offline".into());
+            for directory in [dir.path(), invalid.as_path()] {
+                let plan = BackupRunPlan {
+                    settings: BackupSettings {
+                        local_directory: Some(directory.to_string_lossy().into_owned()),
+                        ..Default::default()
+                    },
+                    vault_path: dir.path().join("vault.rpvault"),
+                    file_name: "new.zip".into(),
+                    existing_records: vec![old.clone()],
+                };
+                let merged =
+                    merge_configured_backup_records(&plan, vec![old.clone(), new.clone()]).await;
+                assert_eq!(merged.len(), 2);
+                assert_eq!(merged[0].id, old.id);
+                assert_eq!(merged[1].id, new.id);
+            }
+        }
     }
 
     #[tokio::test]

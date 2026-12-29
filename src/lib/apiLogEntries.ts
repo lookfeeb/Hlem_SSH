@@ -1,4 +1,5 @@
 export type ApiLogLike = {
+  id: string;
   timestamp: string;
   action: string;
   detail: string;
@@ -186,25 +187,15 @@ export function formatApiLogResponse(response: string): string {
 }
 
 export function apiLogEntryKey(log: ApiLogLike) {
-  const response = log.response ?? "";
-  // 限制响应片段长度，避免把数百 KB 原始响应直接拼入 React key 与 Map 键。
-  const responseDigest = response.length > 96
-    ? `${response.length}:${response.slice(0, 48)}:${response.slice(-48)}`
-    : response;
-  return [
-    log.timestamp,
-    log.action,
-    log.durationMs,
-    log.success ? 1 : 0,
-    log.detail,
-    responseDigest,
-  ].join("|");
+  return log.id;
 }
+
+export const API_LOG_LIMIT = 100;
 
 export function mergeApiLogEntries<T extends ApiLogLike>(
   current: readonly T[],
   incoming: readonly T[],
-  limit = 100,
+  limit = API_LOG_LIMIT,
 ): T[] {
   const byKey = new Map<string, T>();
   for (const log of [...current, ...incoming]) {

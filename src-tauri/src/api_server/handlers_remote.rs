@@ -515,12 +515,31 @@ fn apply_batch_output_budget(result: &mut BatchExecItemResult, remaining: &mut u
         return;
     }
     exec_result.output_truncated = true;
-    let stdout_budget = (*remaining).min(exec_result.stdout.len());
-    truncate_text_tail(&mut exec_result.stdout, stdout_budget);
-    *remaining = remaining.saturating_sub(exec_result.stdout.len());
-    let stderr_budget = (*remaining).min(exec_result.stderr.len());
-    truncate_text_tail(&mut exec_result.stderr, stderr_budget);
-    *remaining = remaining.saturating_sub(exec_result.stderr.len());
+    // Preserve diagnostics first, then spend any unused bytes on stdout.
+    for text in [&mut exec_result.stderr, &mut exec_result.stdout] {
+        truncate_text_tail(text, *remaining);
+        *remaining -= text.len();
+    }
+}
+
+async fn collect_batch_results<F: std::future::Future<Output = BatchExecItemResult>>(
+    executions: impl Iterator<Item = F>,
+    parallel: bool,
+    stop_on_error: bool,
+    mut remaining: usize,
+) -> Vec<BatchExecItemResult> {
+    // Keep at most four items in flight and spend the budget in request order.
+    let mut executions = stream::iter(executions).buffered(if parallel { 4 } else { 1 });
+    let mut results = Vec::new();
+    while let Some(mut result) = executions.next().await {
+        apply_batch_output_budget(&mut result, &mut remaining);
+        let should_stop = !parallel && stop_on_error && !result.success;
+        results.push(result);
+        if should_stop {
+            break;
+        }
+    }
+    results
 }
 
 fn truncate_text_tail(value: &mut String, max_bytes: usize) {
@@ -528,14 +547,14 @@ fn truncate_text_tail(value: &mut String, max_bytes: usize) {
         return;
     }
     if max_bytes == 0 {
-        value.clear();
+        *value = String::new();
         return;
     }
     let mut keep_from = value.len() - max_bytes;
     while keep_from < value.len() && !value.is_char_boundary(keep_from) {
         keep_from += 1;
     }
-    value.drain(..keep_from);
+    *value = value[keep_from..].to_owned();
 }
 
 // ─── Auth probe ────────────────────────────────────────────────────────────────
@@ -982,35 +1001,18 @@ pub async fn rest_exec_batch(
     let connection_ms = ensure_api_session_ready(&state, &body.session_id, false).await?;
 
     let session_id = body.session_id.clone();
-    let mut remaining_output_bytes = MAX_API_BATCH_RETAINED_OUTPUT_BYTES;
-    let mut results = if body.parallel {
-        let mut executions =
-            stream::iter(body.commands.into_iter().enumerate().map(|(index, item)| {
-                let task_state = state.clone();
-                let session_id = session_id.clone();
-                async move { run_batch_exec_item(&task_state, &session_id, index, item).await }
-            }))
-            .buffer_unordered(4);
-        let mut results = Vec::new();
-        while let Some(mut result) = executions.next().await {
-            apply_batch_output_budget(&mut result, &mut remaining_output_bytes);
-            results.push(result);
-        }
-        results
-    } else {
-        let mut results = Vec::with_capacity(body.commands.len());
-        for (index, item) in body.commands.into_iter().enumerate() {
-            let mut result = run_batch_exec_item(&state, &session_id, index, item).await;
-            apply_batch_output_budget(&mut result, &mut remaining_output_bytes);
-            let should_stop = body.stop_on_error && !result.success;
-            results.push(result);
-            if should_stop {
-                break;
-            }
-        }
-        results
-    };
-    results.sort_by_key(|item| item.index);
+    let executions = body
+        .commands
+        .into_iter()
+        .enumerate()
+        .map(|(index, item)| run_batch_exec_item(&state, &session_id, index, item));
+    let results = collect_batch_results(
+        executions,
+        body.parallel,
+        body.stop_on_error,
+        MAX_API_BATCH_RETAINED_OUTPUT_BYTES,
+    )
+    .await;
     verify_session_access(&state, &session_id)?;
     let success = results.iter().all(|item| item.success);
     let output_truncated = results
@@ -1586,6 +1588,72 @@ mod tests {
         ParsedRange,
     };
     use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+
+    fn batch_item(index: usize) -> super::BatchExecItemResult {
+        super::BatchExecItemResult {
+            index,
+            id: None,
+            success: false,
+            error: None,
+            result: Some(super::ExecResult {
+                stdout: "a中b".into(),
+                stderr: "出错".into(),
+                stdout_bytes: 5,
+                stderr_bytes: 6,
+                output_truncated: false,
+                exit_status: Some(1),
+                duration_ms: 0,
+                execution_ms: 0,
+                channel_open_ms: 0,
+                connection_ms: 0,
+                queue_ms: 0,
+                timed_out: false,
+            }),
+        }
+    }
+
+    #[tokio::test]
+    async fn parallel_budget_is_ordered_even_when_second_finishes_first() {
+        let ready = tokio::sync::Notify::new();
+        let executions = (0..2).map(|index| {
+            let ready = &ready;
+            async move {
+                if index == 0 {
+                    ready.notified().await;
+                } else {
+                    ready.notify_one();
+                }
+                batch_item(index)
+            }
+        });
+        let results = tokio::time::timeout(
+            std::time::Duration::from_secs(2),
+            super::collect_batch_results(executions, true, true, 15),
+        )
+        .await
+        .unwrap();
+        assert_eq!(results.len(), 2);
+        assert_eq!(results[0].index, 0);
+        assert!(!results[0].result.as_ref().unwrap().output_truncated);
+        let second = results[1].result.as_ref().unwrap();
+        assert_eq!(second.stderr, "错");
+        assert_eq!(second.stdout, "b");
+        assert!(second.output_truncated);
+        assert_eq!((second.stdout_bytes, second.stderr_bytes), (5, 6));
+    }
+
+    #[tokio::test]
+    async fn sequential_batch_stops_and_releases_discarded_output() {
+        let executions = (0..2).map(|i| {
+            assert_eq!(i, 0);
+            std::future::ready(batch_item(i))
+        });
+        let results = super::collect_batch_results(executions, false, true, 0).await;
+        assert_eq!(results.len(), 1);
+        let result = results[0].result.as_ref().unwrap();
+        assert!(result.output_truncated);
+        assert_eq!((result.stdout.capacity(), result.stderr.capacity()), (0, 0));
+    }
 
     #[test]
     fn byte_ranges_handle_full_open_and_suffix_forms() {

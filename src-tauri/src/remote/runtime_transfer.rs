@@ -2,6 +2,48 @@ use super::transfer::ensure_transfer_not_canceled;
 use super::*;
 use tokio::sync::OwnedSemaphorePermit;
 
+struct RetrySource<'a> {
+    id: &'a str,
+    session_id: String,
+    staging_path: String,
+}
+
+impl TransferRecord {
+    fn ensure_interruptible(&self) -> AppResult<()> {
+        if self.committing {
+            return Err(AppError::InvalidInput(
+                "正在替换目标文件，无法暂停或取消，请等待传输结果".to_string(),
+            ));
+        }
+        Ok(())
+    }
+
+    // The caller holds the same write lock as pause and cancel. Never hold it over I/O.
+    pub(super) fn try_begin_commit(&mut self) -> AppResult<bool> {
+        ensure_transfer_not_canceled(&self.cancel)?;
+        self.ensure_interruptible()?;
+        match self.info.status {
+            TaskStatus::Paused => Ok(false),
+            TaskStatus::Running => {
+                self.committing = true;
+                Ok(true)
+            }
+            _ => Err(AppError::Remote("传输已停止，无法替换目标文件".to_string())),
+        }
+    }
+
+    pub(super) fn request_cancel(&mut self, reason: &str) -> AppResult<()> {
+        self.ensure_interruptible()?;
+        self.cancel.store(true, Ordering::Relaxed);
+        self.control_notify.notify_waiters();
+        self.info.status = TaskStatus::Canceled;
+        self.info.speed_kbps = 0.0;
+        self.info.error = Some(reason.to_string());
+        self.info.updated_at = now();
+        Ok(())
+    }
+}
+
 impl RemoteRuntime {
     pub async fn transfer_upload(
         &self,
@@ -17,8 +59,9 @@ impl RemoteRuntime {
                 remote_path: options.remote_path,
                 overwrite: options.overwrite,
                 accelerated: options.accelerated,
-                resume: options.resume,
+                resume_bytes: 0,
             },
+            None,
         )
         .await
     }
@@ -30,7 +73,6 @@ impl RemoteRuntime {
         remote_path: String,
         local_path: String,
         overwrite: bool,
-        resume: bool,
     ) -> AppResult<TransferInfo> {
         self.start_transfer(
             app,
@@ -41,8 +83,9 @@ impl RemoteRuntime {
                 remote_path,
                 overwrite,
                 accelerated: false,
-                resume,
+                resume_bytes: 0,
             },
+            None,
         )
         .await
     }
@@ -68,6 +111,7 @@ impl RemoteRuntime {
         if !matches!(record.info.status, TaskStatus::Queued | TaskStatus::Running) {
             return Ok(record.info.clone());
         }
+        record.ensure_interruptible()?;
         record.paused.store(true, Ordering::Relaxed);
         record.control_notify.notify_waiters();
         record.info.status = TaskStatus::Paused;
@@ -137,8 +181,10 @@ impl RemoteRuntime {
         &self,
         app: &AppHandle,
         transfer_id: &str,
+        sftp_id: Option<String>,
+        overwrite_confirmed: bool,
     ) -> AppResult<TransferInfo> {
-        let mut request = {
+        let (request, session_id, staging_path) = {
             let transfers = self.transfers.read().await;
             let record = transfers
                 .get(transfer_id)
@@ -148,18 +194,36 @@ impl RemoteRuntime {
                     "只有失败或已取消的传输可以重试".to_string(),
                 ));
             }
-            record.request.clone()
+            let request = retry_request(
+                &record.request,
+                sftp_id,
+                overwrite_confirmed,
+                record.confirmed_prefix,
+            );
+            (
+                request,
+                record.info.session_id.clone(),
+                record.staging_path.clone(),
+            )
         };
-        request.resume = true;
-        let next = self.start_transfer(app, request).await?;
-        let removed = self.transfers.write().await.remove(transfer_id);
-        if let Some(record) = removed {
-            self.cleanup_transfer_record_staging(&record).await;
+        self.start_transfer(
+            app,
+            request,
+            Some(RetrySource {
+                id: transfer_id,
+                session_id,
+                staging_path,
+            }),
+        )
+        .await
+    }
+
+    pub(super) async fn confirm_transfer_prefix(&self, id: &str, bytes: u64) {
+        if let Some(record) = self.transfers.write().await.get_mut(id) {
+            if bytes <= record.info.bytes_total {
+                record.confirmed_prefix = bytes;
+            }
         }
-        crate::errors::forget_resource_label(transfer_id);
-        self.persist_transfer_history_best_effort("retry transfer")
-            .await;
-        Ok(next)
     }
 
     pub(super) async fn cancel_transfer_in_place(
@@ -176,12 +240,7 @@ impl RemoteRuntime {
             if !accepts_transfer_activity(&record.info.status) {
                 return Ok(record.info.clone());
             }
-            record.cancel.store(true, Ordering::Relaxed);
-            record.control_notify.notify_waiters();
-            record.info.status = TaskStatus::Canceled;
-            record.info.speed_kbps = 0.0;
-            record.info.error = Some(reason.to_string());
-            record.info.updated_at = now();
+            record.request_cancel(reason)?;
             (
                 record.info.clone(),
                 record.handle.take(),
@@ -198,10 +257,12 @@ impl RemoteRuntime {
         events::emit(app, events::TRANSFER_FAILED, info.clone());
         Ok(info)
     }
-    pub(super) async fn start_transfer(
+
+    async fn start_transfer(
         &self,
         app: &AppHandle,
         mut request: TransferRequest,
+        retry: Option<RetrySource<'_>>,
     ) -> AppResult<TransferInfo> {
         let lifecycle_guard = self.lifecycle_gate.read().await;
         request.remote_path = normalize_remote_path(&request.remote_path);
@@ -212,10 +273,19 @@ impl RemoteRuntime {
             TransferDirection::Upload => Some(sftp.clone()),
             TransferDirection::Download => None,
         };
+        let session_id = connection.info.session_id;
+        if let Some(old) = &retry {
+            validate_retry_session(&old.session_id, &session_id)?;
+        }
         ensure_transfer_overwrite(&sftp, &request).await?;
         let source = transfer_source_state(&sftp, &request).await?;
-        let session_id = connection.info.session_id;
         let staging_path = transfer_staging_path(&request, &session_id, &source);
+        if retry
+            .as_ref()
+            .is_none_or(|old| old.staging_path != staging_path)
+        {
+            request.resume_bytes = 0;
+        }
         let worker_parts = transfer_worker_parts(&request, source.bytes_total);
         // Waiting for capacity must not hold the lifecycle read lock; otherwise
         // SFTP shutdown cannot acquire the write lock to cancel active work.
@@ -300,12 +370,14 @@ impl RemoteRuntime {
             info: info.clone(),
             request,
             staging_path: staging_path.clone(),
+            confirmed_prefix: 0,
             worker_parts,
             cleanup_sftp,
             cancel,
             paused,
             control_notify,
             started: false,
+            committing: false,
             handle: Some(task),
         };
         let sftp_sessions = self.sftp_sessions.read().await;
@@ -351,6 +423,30 @@ impl RemoteRuntime {
                 "相同源文件和目标路径的传输任务正在进行".to_string(),
             ));
         }
+        // Replace both IDs under the same lock, before publishing a history snapshot.
+        let previous = if let Some(old) = retry {
+            if !transfers
+                .get(old.id)
+                .is_some_and(|prior| prior.confirmed_prefix >= record.request.resume_bytes)
+            {
+                drop(transfers);
+                drop(sftp_sessions);
+                abort_and_join_transfer_task(record.handle.take(), &info.transfer_id).await;
+                crate::errors::forget_resource_label(&info.transfer_id);
+                return Err(AppError::InvalidInput(
+                    "原传输记录已变化，请刷新后重试".to_string(),
+                ));
+            }
+            transfers.remove(old.id)
+        } else {
+            None
+        };
+        for old in transfers
+            .values_mut()
+            .filter(|old| old.staging_path == staging_path)
+        {
+            old.confirmed_prefix = 0;
+        }
         transfers.insert(info.transfer_id.clone(), record);
         drop(transfers);
         drop(sftp_sessions);
@@ -358,7 +454,14 @@ impl RemoteRuntime {
         self.persist_transfer_history_best_effort("start transfer")
             .await;
         if start_sender.send(()).is_err() {
-            let removed = self.transfers.write().await.remove(&info.transfer_id);
+            let removed = {
+                let mut transfers = self.transfers.write().await;
+                let removed = transfers.remove(&info.transfer_id);
+                if let Some(old) = previous {
+                    transfers.insert(old.info.transfer_id.clone(), old);
+                }
+                removed
+            };
             if let Some(mut record) = removed {
                 record.cancel.store(true, Ordering::Release);
                 abort_and_join_transfer_task(record.handle.take(), &info.transfer_id).await;
@@ -368,6 +471,10 @@ impl RemoteRuntime {
             self.persist_transfer_history_best_effort("rollback failed transfer start")
                 .await;
             return Err(AppError::Remote("传输任务启动失败".to_string()));
+        }
+        if let Some(old) = previous {
+            crate::errors::forget_resource_label(&old.info.transfer_id);
+            self.cleanup_transfer_record_staging(&old).await;
         }
         Ok(info)
     }
@@ -539,8 +646,33 @@ pub(super) async fn acquire_transfer_capacity(
     }
 }
 
+fn retry_request(
+    original: &TransferRequest,
+    sftp_id: Option<String>,
+    overwrite_confirmed: bool,
+    confirmed_prefix: u64,
+) -> TransferRequest {
+    let mut request = original.clone();
+    if let Some(id) = sftp_id {
+        request.sftp_id = id;
+    }
+    // A previous confirmation does not cover files created or changed since then.
+    request.overwrite = overwrite_confirmed;
+    request.resume_bytes = confirmed_prefix;
+    request
+}
+
+fn validate_retry_session(previous: &str, current: &str) -> AppResult<()> {
+    if previous.is_empty() || previous != current {
+        return Err(AppError::InvalidInput(
+            "不能在其他会话中重试传输".to_string(),
+        ));
+    }
+    Ok(())
+}
+
 fn transfer_worker_parts(request: &TransferRequest, bytes_total: u64) -> u64 {
-    if request.resume || bytes_total == 0 {
+    if request.resume_bytes > 0 || bytes_total == 0 {
         return 1;
     }
     let configured = match request.direction {
@@ -597,7 +729,7 @@ async fn cancel_and_join_transfer_task(handle: Option<JoinHandle<()>>, transfer_
     }
 }
 
-fn accepts_transfer_activity(status: &TaskStatus) -> bool {
+pub(super) fn accepts_transfer_activity(status: &TaskStatus) -> bool {
     matches!(
         status,
         TaskStatus::Queued | TaskStatus::Running | TaskStatus::Paused
@@ -681,6 +813,35 @@ mod tests {
     }
 
     #[test]
+    fn reconnect_reuses_paths_but_requires_new_overwrite_approval() {
+        let original = TransferRequest {
+            sftp_id: "before".into(),
+            direction: TransferDirection::Download,
+            local_path: "C:/test".into(),
+            remote_path: "/test".into(),
+            overwrite: true,
+            accelerated: false,
+            resume_bytes: 100,
+        };
+        let retry = retry_request(&original, Some("after".into()), false, 0);
+        assert!(!retry.overwrite);
+        assert_eq!(retry.resume_bytes, 0);
+        assert_eq!(retry.sftp_id, "after");
+        assert_eq!(retry.local_path, original.local_path);
+        assert_eq!(retry.remote_path, original.remote_path);
+        let approved = retry_request(&original, None, true, 25);
+        assert!(approved.overwrite);
+        assert_eq!(approved.resume_bytes, 25);
+    }
+
+    #[test]
+    fn retry_must_use_the_same_saved_session() {
+        assert!(validate_retry_session("A", "A").is_ok());
+        assert!(validate_retry_session("A", "B").is_err());
+        assert!(validate_retry_session("", "").is_err());
+    }
+
+    #[test]
     fn only_failed_or_canceled_transfers_can_be_retried() {
         assert!(is_retryable_transfer_state(&TaskStatus::Failed));
         assert!(is_retryable_transfer_state(&TaskStatus::Canceled));
@@ -709,7 +870,7 @@ mod tests {
             remote_path: "/tmp/target.bin".to_string(),
             overwrite: false,
             accelerated: true,
-            resume: false,
+            resume_bytes: 0,
         };
         assert_eq!(
             transfer_worker_parts(&request, PARALLEL_UPLOAD_THRESHOLD),
@@ -722,7 +883,7 @@ mod tests {
             PARALLEL_DOWNLOAD_PARTS
         );
 
-        request.resume = true;
+        request.resume_bytes = 1;
         assert_eq!(transfer_worker_parts(&request, u64::MAX), 1);
     }
 }

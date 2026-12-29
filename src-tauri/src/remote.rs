@@ -131,75 +131,6 @@ pub(crate) const PARALLEL_DOWNLOAD_PARTS: u64 = 4;
 pub(crate) const PARALLEL_UPLOAD_THRESHOLD: u64 = 16 * 1024 * 1024;
 /// 并行上传并发度，与 SFTP 传输池对齐；每路写入互不重叠的文件范围。
 pub(crate) const PARALLEL_UPLOAD_PARTS: u64 = 4;
-#[cfg(test)]
-const TELEMETRY_BASE_COMMAND: &str = r#"sh -lc 'export LC_ALL=C;
-if read -r up _ < /proc/uptime 2>/dev/null; then printf "UPTIME %.0f\n" "$up"; fi;
-mem_total=0; mem_free=0; buffers=0; cached=0; sreclaimable=0; shmem=0; swap_total=0; swap_free=0;
-while read -r key value _; do
-  case "$key" in
-    MemTotal:) mem_total=$((value * 1024));;
-    MemFree:) mem_free=$((value * 1024));;
-    Buffers:) buffers=$((value * 1024));;
-    Cached:) cached=$((value * 1024));;
-    SReclaimable:) sreclaimable=$((value * 1024));;
-    Shmem:) shmem=$((value * 1024));;
-    SwapTotal:) swap_total=$((value * 1024));;
-    SwapFree:) swap_free=$((value * 1024));;
-  esac
-done < /proc/meminfo 2>/dev/null;
-mem_available=$((mem_free + buffers + cached + sreclaimable - shmem));
-[ "$mem_available" -lt 0 ] && mem_available=0;
-mem_used=$((mem_total - mem_available));
-swap_used=$((swap_total - swap_free));
-printf "MEM %s %s\n" "$mem_total" "$mem_used";
-printf "SWAP %s %s\n" "$swap_total" "$swap_used";
-read -r _ user nice system idle iowait irq softirq steal _ < /proc/stat 2>/dev/null;
-cpu_total=$((user + nice + system + idle + iowait + irq + softirq + steal)); cpu_idle=$((idle + iowait));
-printf "CPUTIME %s %s\n" "$cpu_total" "$cpu_idle";
-default_iface="";
-if [ -r /proc/net/route ]; then
-  while read -r iface dest _; do
-    [ "$dest" = "00000000" ] && { default_iface="$iface"; break; }
-  done < /proc/net/route;
-fi;
-if [ -r /proc/net/dev ]; then
-  if [ -n "$default_iface" ]; then
-    while IFS=: read -r iface data; do
-      set -- $data;
-      [ $# -ge 16 ] || continue;
-      iface=$(printf "%s" "$iface" | tr -d " ");
-      [ "$iface" = "$default_iface" ] || continue;
-      rx=$1; tx=$9;
-      [ "$rx" -ge 0 ] 2>/dev/null || continue;
-      [ "$tx" -ge 0 ] 2>/dev/null || continue;
-      speed=0;
-      if [ -r "/sys/class/net/$iface/speed" ]; then
-        read -r speed < "/sys/class/net/$iface/speed" 2>/dev/null || speed=0;
-      fi;
-      case "$speed" in *[!0-9]*|"") speed=0;; esac;
-      printf "NET %s %s %s %s\n" "$iface" "$rx" "$tx" "$speed";
-      break;
-    done < /proc/net/dev;
-  fi;
-  while IFS=: read -r iface data; do
-    set -- $data;
-    [ $# -ge 16 ] || continue;
-    iface=$(printf "%s" "$iface" | tr -d " ");
-    [ "$iface" = "lo" ] && continue;
-    [ "$iface" = "$default_iface" ] && continue;
-    rx=$1; tx=$9;
-    [ "$rx" -ge 0 ] 2>/dev/null || continue;
-    [ "$tx" -ge 0 ] 2>/dev/null || continue;
-    speed=0;
-    if [ -r "/sys/class/net/$iface/speed" ]; then
-      read -r speed < "/sys/class/net/$iface/speed" 2>/dev/null || speed=0;
-    fi;
-    case "$speed" in *[!0-9]*|"") speed=0;; esac;
-    printf "NET %s %s %s %s\n" "$iface" "$rx" "$tx" "$speed";
-  done < /proc/net/dev;
-fi;
-'"#;
-
 /// Sentinel marker that frames each telemetry sample on the long-lived channel.
 /// Format printed by the remote loop is exactly `__HELM_TM_END__:<tag>\n`.
 pub(super) const TELEMETRY_FRAME_SENTINEL: &str = "__HELM_TM_END__:";
@@ -347,7 +278,8 @@ pub struct RemoteRuntime {
     transfer_history_path: Arc<RwLock<Option<PathBuf>>>,
     transfer_history_loaded: Arc<AtomicBool>,
     transfer_history_load_lock: Arc<Mutex<()>>,
-    transfer_history_write_lock: Arc<Mutex<()>>,
+    transfer_history_requested: Arc<AtomicU64>,
+    transfer_history_written: Arc<Mutex<u64>>,
     telemetry_jobs: Arc<RwLock<HashMap<String, TelemetryJobRecord>>>,
     forwards: Arc<RwLock<HashMap<String, ForwardRecord>>>,
     forward_locks: Arc<Mutex<HashMap<String, Weak<Mutex<()>>>>>,
@@ -897,12 +829,15 @@ struct TransferRecord {
     info: TransferInfo,
     request: TransferRequest,
     staging_path: String,
+    // Only a flushed, contiguous prefix may be reused by a subsequent attempt.
+    confirmed_prefix: u64,
     worker_parts: u64,
     cleanup_sftp: Option<Arc<SftpSession>>,
     cancel: Arc<AtomicBool>,
     paused: Arc<AtomicBool>,
     control_notify: Arc<Notify>,
     started: bool,
+    committing: bool,
     handle: Option<JoinHandle<()>>,
 }
 
@@ -1014,7 +949,6 @@ pub struct TransferUploadOptions {
     pub remote_path: String,
     pub overwrite: bool,
     pub accelerated: bool,
-    pub resume: bool,
 }
 
 pub struct ForwardLocalOptions {
@@ -1045,7 +979,7 @@ struct TransferRequest {
     remote_path: String,
     overwrite: bool,
     accelerated: bool,
-    resume: bool,
+    resume_bytes: u64,
 }
 
 #[derive(Debug, Clone)]
@@ -1361,10 +1295,11 @@ PROC 42 sshd 1.5 20.0
     }
 
     #[test]
-    fn telemetry_base_command_keeps_outer_shell_quote_intact() {
-        assert_eq!(TELEMETRY_BASE_COMMAND.matches('\'').count(), 2);
-        assert!(TELEMETRY_BASE_COMMAND.contains("CPUTIME %s %s"));
-        assert!(!TELEMETRY_BASE_COMMAND.contains("sleep 0.25"));
+    fn telemetry_loop_keeps_outer_shell_quote_and_frame_marker() {
+        assert_eq!(TELEMETRY_LOOP_COMMAND.matches('\'').count(), 2);
+        assert!(TELEMETRY_LOOP_COMMAND.contains("CPUTIME %s %s"));
+        assert!(!TELEMETRY_LOOP_COMMAND.contains("sleep 0.25"));
+        assert!(TELEMETRY_LOOP_COMMAND.contains(TELEMETRY_FRAME_SENTINEL));
     }
 
     #[test]
@@ -1418,7 +1353,7 @@ PROC 42 sshd 1.5 20.0
         assert_eq!(shell_quote("/tmp/it's here"), "'/tmp/it'\\''s here'");
         assert_eq!(
             build_remote_find_command("/tmp/app", "log'2026"),
-            "command -v find >/dev/null 2>&1 && find '/tmp/app' -iname '*log'\\''2026*' -print -quit 2>/dev/null"
+            "command -v find >/dev/null 2>&1 && find '/tmp/app' -mindepth 1 -iname '*log'\\''2026*' -print0 -quit 2>/dev/null"
         );
     }
 
@@ -1428,8 +1363,11 @@ PROC 42 sshd 1.5 20.0
             build_remote_mkdir_command("/tmp/it's here"),
             "sh -lc 'mkdir -p -- \"$1\"' sh '/tmp/it'\\''s here'"
         );
-        let copy = build_remote_copy_command("/tmp/src dir", "/tmp/-target");
-        assert!(copy.contains("cp -a --"));
+        let copy = build_remote_file_operation("/tmp/src dir", "/tmp/-target", true, false);
+        assert!(copy.contains("cp -anTv --"));
+        assert!(copy.contains(REMOTE_TARGET_EXISTS_MARKER));
+        assert!(build_remote_file_operation("/a", "/b", false, false).contains("mv -nT"));
+        assert!(build_remote_file_operation("/a", "/b", false, true).contains("mv -fT"));
         assert!(copy.contains("'/tmp/src dir'"));
         assert!(copy.contains("'/tmp/-target'"));
         let replace = build_remote_replace_command("/tmp/a.part", "/tmp/a file", true);
@@ -1688,6 +1626,31 @@ PROC 42 sshd 1.5 20.0
             "initial SFTP list should not wait for a secondary SSH exec channel"
         );
         assert!(files.iter().any(|entry| entry.name == "fixture.txt"));
+        let id = &infos[0].sftp_id;
+        let before = runtime
+            .sftp_read_text(id, "/fixture.txt".into())
+            .await
+            .unwrap();
+        assert!(!before.is_empty());
+        assert!(runtime
+            .create_file_exclusive(id, "/fixture.txt")
+            .await
+            .is_err());
+        assert_eq!(
+            runtime
+                .sftp_read_text(id, "/fixture.txt".into())
+                .await
+                .unwrap(),
+            before
+        );
+        runtime
+            .create_file_exclusive(id, "/created.txt")
+            .await
+            .unwrap();
+        assert!(runtime
+            .create_file_exclusive(id, "/created.txt")
+            .await
+            .is_err());
 
         disconnect_fixture_runtime(&runtime, connection_id, &infos[0].sftp_id).await;
     }

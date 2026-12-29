@@ -19,6 +19,7 @@ use crate::backup::{
     prepare_backup_run, remove_backup_target_best_effort, run_auto_backup, run_configured_backup,
 };
 use crate::config::ConfigSnapshot;
+use crate::config_mutation::ConfigMutationTicket;
 use crate::errors::AppError;
 use crate::events;
 
@@ -90,6 +91,8 @@ async fn run_due_auto_backup(app: &AppHandle) -> AppResult<()> {
     if state.needs_migration() {
         return Ok(());
     }
+    let ticket = state.config_mutations.ticket();
+    let _operation_guard = state.backup_operation.lock().await;
     let target_kinds = with_store(&state, |store| {
         let snapshot = store.snapshot()?;
         Ok(auto_backup_due_target_kinds(
@@ -100,49 +103,50 @@ async fn run_due_auto_backup(app: &AppHandle) -> AppResult<()> {
     if target_kinds.is_empty() {
         return Ok(());
     }
-    let snapshot = backup_run_auto(state, target_kinds).await?;
+    let (snapshot, failures) = run_and_record_backup(&state, ticket, Some(&target_kinds)).await?;
+    if !failures.is_empty() {
+        log::warn!("自动备份未全部成功，失败目标: {}", failures.join(", "));
+    }
     events::emit(app, events::CONFIG_CHANGED, snapshot);
     Ok(())
 }
 
 #[tauri::command]
-pub async fn backup_run_now(state: State<'_, AppState>) -> AppResult<ConfigSnapshot> {
+pub async fn backup_run_now(
+    state: State<'_, AppState>,
+) -> AppResult<(ConfigSnapshot, Vec<String>)> {
     let ticket = state.config_mutations.ticket();
     let _operation_guard = state.backup_operation.lock().await;
-    let validation_guard = state.config_mutations.lock(ticket).await?;
-    let plan = with_store(&state, |store| prepare_backup_run(store))?;
-    drop(validation_guard);
-    let outcomes = run_configured_backup(&plan).await?;
-    let records = merge_configured_backup_records(&plan, outcomes).await;
-    let _mutation_guard = state.config_mutations.lock(ticket).await?;
-    let (snapshot, delete_paths) =
-        with_store(&state, |store| store.replace_backup_records(records))?;
-    drop(_mutation_guard);
-    for target in delete_paths {
-        remove_backup_target_best_effort(target, "manual backup record replacement").await;
-    }
-    Ok(snapshot)
+    run_and_record_backup(&state, ticket, None).await
 }
 
-async fn backup_run_auto(
-    state: State<'_, AppState>,
-    target_kinds: Vec<String>,
-) -> AppResult<ConfigSnapshot> {
-    let ticket = state.config_mutations.ticket();
-    let _operation_guard = state.backup_operation.lock().await;
+// Both callers hold backup_operation from target selection through persistence.
+async fn run_and_record_backup(
+    state: &State<'_, AppState>,
+    ticket: ConfigMutationTicket,
+    auto_targets: Option<&[String]>,
+) -> AppResult<(ConfigSnapshot, Vec<String>)> {
     let validation_guard = state.config_mutations.lock(ticket).await?;
-    let plan = with_store(&state, |store| prepare_backup_run(store))?;
+    let plan = with_store(state, |store| prepare_backup_run(store))?;
     drop(validation_guard);
-    let outcomes = run_auto_backup(&plan, &target_kinds).await?;
+    let outcomes = match auto_targets {
+        Some(targets) => run_auto_backup(&plan, targets).await?,
+        None => run_configured_backup(&plan).await?,
+    };
+    let failures = outcomes
+        .iter()
+        .filter(|record| record.status != "success")
+        .map(|record| record.target_kind.clone())
+        .collect();
     let records = merge_configured_backup_records(&plan, outcomes).await;
     let _mutation_guard = state.config_mutations.lock(ticket).await?;
     let (snapshot, delete_paths) =
-        with_store(&state, |store| store.replace_backup_records(records))?;
+        with_store(state, |store| store.replace_backup_records(records))?;
     drop(_mutation_guard);
     for target in delete_paths {
-        remove_backup_target_best_effort(target, "auto backup record replacement").await;
+        remove_backup_target_best_effort(target, "backup record replacement").await;
     }
-    Ok(snapshot)
+    Ok((snapshot, failures))
 }
 
 #[tauri::command]
@@ -219,14 +223,17 @@ pub async fn backup_record_delete(
     let ticket = state.config_mutations.ticket();
     let _operation_guard = state.backup_operation.lock().await;
     let _mutation_guard = state.config_mutations.lock(ticket).await?;
-    let (snapshot, delete_path) = with_store(&state, |store| {
-        store.delete_backup_record(&record_id, delete_file)
-    })?;
-    drop(_mutation_guard);
-    if let Some(target) = delete_path {
-        remove_backup_target_best_effort(target, "backup record deletion").await;
+    if delete_file {
+        let target = with_store(&state, |store| store.backup_deletion_target(&record_id))?;
+        if let Some(target) = target {
+            // backup_operation keeps the record and settings stable during I/O.
+            drop(_mutation_guard);
+            crate::backup::remove_backup_target(target).await?;
+            let _commit = state.config_mutations.lock(ticket).await?;
+            return with_store(&state, |store| store.delete_backup_record(&record_id));
+        }
     }
-    Ok(snapshot)
+    with_store(&state, |store| store.delete_backup_record(&record_id))
 }
 
 #[tauri::command]

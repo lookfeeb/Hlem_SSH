@@ -100,6 +100,7 @@ const API_FIELD_CATALOG_JSON: &str = r###"
       "method": "GET",
       "path": "/api/jobs/{job_id}",
       "summary": "查看命令任务状态与输出",
+      "querySchema": "JobGetQuery",
       "pathSchema": "JobPath",
       "responseSchema": "JobSnapshot"
     },
@@ -369,6 +370,9 @@ const API_FIELD_CATALOG_JSON: &str = r###"
     "JobPath": [
       { "name": "job_id", "type": "string", "required": true, "description": "任务 ID" }
     ],
+    "JobGetQuery": [
+      { "name": "summary", "type": "boolean", "required": false, "description": "为 true 时返回 JobSummary，省略 stdout、stderr", "default": false }
+    ],
     "JobEventsQuery": [
       { "name": "after", "type": "number", "required": false, "description": "仅重放此事件 ID 之后的事件；与 Last-Event-ID 同时提供时优先", "minimum": 0 }
     ],
@@ -442,7 +446,7 @@ const API_FIELD_CATALOG_JSON: &str = r###"
     "BatchExecResponse": [
       { "name": "success", "type": "boolean", "description": "全部已执行命令是否成功" },
       { "name": "parallel", "type": "boolean", "description": "是否并行执行" },
-      { "name": "outputTruncated", "type": "boolean", "description": "单项 1 MiB 尾部或批次 16 MiB 响应预算是否触发截断" },
+      { "name": "outputTruncated", "type": "boolean", "description": "单项 1 MiB 尾部或批次 16 MiB 响应预算是否触发截断。批次按输入顺序分配额度，每项优先保留 stderr 尾部，再保留 stdout 尾部" },
       { "name": "connectionMs", "type": "number", "description": "批次开始前自动建立 SSH 连接的耗时；复用时为 0" },
       { "name": "durationMs", "type": "number", "description": "批次总耗时" },
       { "name": "results", "type": "BatchExecItemResult[]", "description": "按输入顺序排列的结果" }
@@ -800,7 +804,7 @@ const API_FIELD_CATALOG_JSON: &str = r###"
     "exec、exec/batch 与 jobs 共用执行配额：每会话 4 条、全局 16 条，排队超过 3 秒返回 429 或任务失败。",
     "exec 默认 30 秒且最长 5 分钟；超时固定 exitStatus=124、timedOut=true，并终止已跟踪的远端进程组。stdout/stderr 各保留尾部 1 MiB，耗时由 durationMs 等字段拆分。",
     "长任务默认 30 分钟、最长 24 小时；创建立即返回 202，connecting 和排队阶段均可取消；每会话最多 4 个、总记录最多 100 个，完成后保留 30 分钟。",
-    "SSE 历史最多 1024 个事件或 4 MiB，支持 Last-Event-ID/after 续传；终态事件后关闭，追赶失败时发送 snapshot。",
+    "SSE 历史最多 1024 个事件或 4 MiB，支持 Last-Event-ID/after 续传；终态事件后关闭，历史不足时发送 snapshot 替换本地状态，游标超前返回 409。",
     "upload 必须单次提交完整文件，最大 512 MiB，可选 sha256 在原子替换前校验；download 仅支持单段 Range，格式错误返回 400，多段或越界返回 416。",
     "balanced 只拦截灾难性操作，strict 额外拦截常见高风险管理命令；API 日志会脱敏令牌、密码、认证头和私钥。",
     "无主机时也可启动服务；主机列表变化会自动生效，删除主机会取消其任务与自动化连接，不会停止 API 服务。"

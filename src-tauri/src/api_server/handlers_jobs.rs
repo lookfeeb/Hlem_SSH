@@ -45,6 +45,12 @@ pub(super) struct JobPath {
 }
 
 #[derive(Default, Deserialize)]
+pub(super) struct JobGetQuery {
+    #[serde(default)]
+    summary: bool,
+}
+
+#[derive(Default, Deserialize)]
 pub(super) struct JobEventsQuery {
     #[serde(default)]
     after: Option<u64>,
@@ -241,12 +247,15 @@ pub async fn rest_job_get(
     headers: HeaderMap,
     AxumState(state): AxumState<ApiServerState>,
     Path(path): Path<JobPath>,
-) -> Result<Json<JobSnapshot>, (StatusCode, Json<ApiError>)> {
+    Query(query): Query<JobGetQuery>,
+) -> Result<Response, (StatusCode, Json<ApiError>)> {
     require_auth(&state, &headers).await?;
     let record = find_job(&state, &path.job_id).await?;
-    let snapshot = record.snapshot().await;
-    verify_session_access(&state, &snapshot.session_id)?;
-    Ok(Json(snapshot))
+    verify_session_access(&state, &record.session_id().await)?;
+    if query.summary {
+        return Ok(Json(record.summary().await).into_response());
+    }
+    Ok(Json(record.snapshot().await).into_response())
 }
 
 pub async fn rest_job_cancel(
@@ -275,13 +284,23 @@ pub async fn rest_job_events(
     require_auth(&state, &headers).await?;
     let record = find_job(&state, &path.job_id).await?;
     verify_session_access(&state, &record.session_id().await)?;
-    let header_after = headers
-        .get("last-event-id")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<u64>().ok());
-    let subscription = record
-        .subscribe(query.after.or(header_after).unwrap_or(0))
-        .await;
+    let after = match (query.after, headers.get("last-event-id")) {
+        (Some(id), _) => id,
+        (None, None) => 0,
+        (None, Some(value)) => value
+            .to_str()
+            .ok()
+            .and_then(|text| text.parse::<u64>().ok())
+            .ok_or_else(|| {
+                (
+                    StatusCode::BAD_REQUEST,
+                    Json(ApiError {
+                        error: "Last-Event-ID 必须是非负整数".into(),
+                    }),
+                )
+            })?,
+    };
+    let subscription = record.subscribe(after).await.map_err(map_registry_error)?;
     let initial = stream::iter(
         subscription
             .initial

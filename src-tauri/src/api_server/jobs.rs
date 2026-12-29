@@ -225,11 +225,6 @@ impl JobRegistry {
         let _guard = self.mutation_lock.lock().await;
         self.prune_expired().await;
         let records = self.jobs.read().await.values().cloned().collect::<Vec<_>>();
-        if records.len() >= MAX_RETAINED_JOBS && !self.evict_oldest_terminal(&records).await {
-            return Err(JobRegistryError::Capacity(format!(
-                "任务记录已达到上限 {MAX_RETAINED_JOBS}"
-            )));
-        }
         let mut active_for_session = 0;
         for record in &records {
             if record.is_active_for_session(&session_id).await {
@@ -242,6 +237,11 @@ impl JobRegistry {
             )));
         }
 
+        if records.len() >= MAX_RETAINED_JOBS && !self.evict_oldest_terminal(&records).await {
+            return Err(JobRegistryError::Capacity(format!(
+                "任务记录已达到上限 {MAX_RETAINED_JOBS}"
+            )));
+        }
         let record = Arc::new(JobRecord::new(session_id, command_preview, timeout_ms));
         self.jobs
             .write()
@@ -251,8 +251,13 @@ impl JobRegistry {
     }
 
     pub async fn get(&self, job_id: &str) -> Option<Arc<JobRecord>> {
-        self.prune_expired().await;
-        self.jobs.read().await.get(job_id).cloned()
+        // Only creation and listing need to sweep the registry. Polling is per job.
+        let record = self.jobs.read().await.get(job_id).cloned()?;
+        if record.expired().await {
+            self.jobs.write().await.remove(job_id);
+            return None;
+        }
+        Some(record)
     }
 
     pub async fn list(&self) -> Vec<JobSummary> {
@@ -356,11 +361,7 @@ impl JobRegistry {
             .collect::<Vec<_>>();
         let mut expired = Vec::new();
         for (id, record) in records {
-            let state = record.state.read().await;
-            if state
-                .completed_at_instant
-                .is_some_and(|completed| completed.elapsed() >= COMPLETED_JOB_RETENTION)
-            {
+            if record.expired().await {
                 expired.push(id);
             }
         }
@@ -458,6 +459,14 @@ impl JobRecord {
         JobSummary::from(&self.state.read().await.snapshot)
     }
 
+    async fn expired(&self) -> bool {
+        self.state
+            .read()
+            .await
+            .completed_at_instant
+            .is_some_and(|completed| completed.elapsed() >= COMPLETED_JOB_RETENTION)
+    }
+
     async fn is_active_for_session(&self, session_id: &str) -> bool {
         let state = self.state.read().await;
         state.snapshot.session_id == session_id && state.snapshot.status.is_active()
@@ -471,34 +480,56 @@ impl JobRecord {
         )
     }
 
-    pub async fn subscribe(&self, after_event_id: u64) -> JobSubscription {
-        let receiver = self.event_tx.subscribe();
+    pub async fn subscribe(
+        &self,
+        after_event_id: u64,
+    ) -> Result<JobSubscription, JobRegistryError> {
+        // Take the watermark, replay and receiver under one lock so a concurrent
+        // terminal event cannot fall between replay and live delivery.
         let state = self.state.read().await;
-        JobSubscription {
-            initial: state
+        let last_event_id = state.snapshot.last_event_id;
+        if after_event_id > last_event_id {
+            return Err(JobRegistryError::Conflict(format!(
+                "事件游标超过任务最新事件 ID {last_event_id}"
+            )));
+        }
+        let oldest = state
+            .events
+            .front()
+            .map_or(last_event_id.saturating_add(1), |stored| stored.event.id);
+        let initial = if after_event_id.saturating_add(1) < oldest {
+            vec![Self::snapshot_event_locked(&state)]
+        } else {
+            state
                 .events
                 .iter()
                 .filter(|stored| stored.event.id > after_event_id)
                 .map(|stored| stored.event.clone())
-                .collect(),
-            receiver,
+                .collect()
+        };
+        Ok(JobSubscription {
+            initial,
+            receiver: self.event_tx.subscribe(),
             terminal: state.snapshot.status.is_terminal(),
-            last_event_id: state.snapshot.last_event_id.max(after_event_id),
-        }
+            last_event_id,
+        })
+    }
+
+    fn snapshot_event_locked(state: &JobState) -> Arc<JobEvent> {
+        Arc::new(JobEvent {
+            id: state.snapshot.last_event_id,
+            event: "snapshot".to_string(),
+            timestamp: Utc::now().to_rfc3339(),
+            data: json!({ "job": snapshot_from_state(state) }),
+            sse_data: OnceLock::new(),
+        })
     }
 
     pub async fn snapshot_event(&self) -> (Arc<JobEvent>, bool) {
         let state = self.state.read().await;
-        let terminal = state.snapshot.status.is_terminal();
         (
-            Arc::new(JobEvent {
-                id: state.snapshot.last_event_id,
-                event: "snapshot".to_string(),
-                timestamp: Utc::now().to_rfc3339(),
-                data: json!({ "job": snapshot_from_state(&state) }),
-                sse_data: OnceLock::new(),
-            }),
-            terminal,
+            Self::snapshot_event_locked(&state),
+            state.snapshot.status.is_terminal(),
         )
     }
 
@@ -781,9 +812,10 @@ impl BoundedTextTail {
             while keep_from < bytes.len() && !text.is_char_boundary(keep_from) {
                 keep_from += 1;
             }
+            let truncated = !self.bytes.is_empty() || keep_from > 0;
             self.bytes.clear();
             self.bytes.extend(bytes[keep_from..].iter().copied());
-            return true;
+            return truncated;
         }
         self.bytes.extend(bytes.iter().copied());
         let overflow = self.bytes.len().saturating_sub(self.max_bytes);
@@ -811,9 +843,72 @@ impl BoundedTextTail {
 #[cfg(test)]
 mod tests {
     #[tokio::test]
+    async fn replay_handles_future_gap_boundary_and_terminal() {
+        let record = super::JobRecord::new("s".into(), "cmd".into(), 1000);
+        assert!(matches!(
+            record.subscribe(2).await,
+            Err(JobRegistryError::Conflict(_))
+        ));
+        for _ in 0..=super::MAX_JOB_EVENTS {
+            record.append_stdout("a".into()).await;
+        }
+        let first = record.state.read().await.events.front().unwrap().event.id;
+        let boundary = record.subscribe(first - 1).await.unwrap();
+        assert_eq!(boundary.initial[0].id, first);
+        assert_eq!(boundary.initial[0].event, "stdout");
+        let mut replay = record.subscribe(first - 2).await.unwrap();
+        assert_eq!(replay.initial.len(), 1);
+        assert_eq!(replay.initial[0].event, "snapshot");
+        assert_eq!(replay.initial[0].id, replay.last_event_id);
+        record.finish_canceled().await;
+        let end = replay.receiver.recv().await.unwrap();
+        assert_eq!(end.id, replay.last_event_id + 1);
+        assert_eq!(end.event, "canceled");
+        let finished = record.subscribe(0).await.unwrap();
+        assert!(finished.terminal);
+        assert_eq!(finished.initial[0].data["job"]["status"], "canceled");
+        let caught_up = record.subscribe(end.id).await.unwrap();
+        assert!(caught_up.terminal && caught_up.initial.is_empty());
+    }
+
+    #[tokio::test]
+    async fn rejected_create_does_not_evict_history_and_expired_lookup_is_local() {
+        let registry = JobRegistry::default();
+        let mut completed = Vec::new();
+        for _ in 0..(super::MAX_RETAINED_JOBS - MAX_ACTIVE_JOBS_PER_SESSION) {
+            let record = registry
+                .create("old".into(), "echo".into(), 1000)
+                .await
+                .unwrap();
+            record.finish_canceled().await;
+            completed.push(record);
+        }
+        for _ in 0..MAX_ACTIVE_JOBS_PER_SESSION {
+            registry
+                .create("busy".into(), "echo".into(), 1000)
+                .await
+                .unwrap();
+        }
+        assert!(registry
+            .create("busy".into(), "extra".into(), 1000)
+            .await
+            .is_err());
+        assert_eq!(registry.list().await.len(), super::MAX_RETAINED_JOBS);
+        let id = completed[0].job_id().await;
+        let _other = completed[1].state.write().await;
+        let found = tokio::time::timeout(std::time::Duration::from_secs(1), registry.get(&id))
+            .await
+            .unwrap();
+        assert!(found.is_some());
+        completed[0].state.write().await.completed_at_instant =
+            Some(std::time::Instant::now() - super::COMPLETED_JOB_RETENTION);
+        assert!(registry.get(&id).await.is_none());
+    }
+
+    #[tokio::test]
     async fn concurrent_output_broadcasts_follow_committed_event_order() {
         let record = std::sync::Arc::new(super::JobRecord::new("test".into(), "echo".into(), 1000));
-        let mut subscription = record.subscribe(0).await;
+        let mut subscription = record.subscribe(0).await.unwrap();
         let mut tasks = Vec::new();
         for index in 0..50 {
             let record = record.clone();
@@ -831,10 +926,10 @@ mod tests {
     #[tokio::test]
     async fn replay_and_live_events_share_payload_and_sse_serialization() {
         let record = super::JobRecord::new("test".into(), "echo".into(), 1000);
-        let mut live = record.subscribe(0).await;
+        let mut live = record.subscribe(0).await.unwrap();
         record.append_stdout("中文\n".repeat(1000)).await;
         let received = live.receiver.recv().await.unwrap();
-        let replay = record.subscribe(1).await;
+        let replay = record.subscribe(1).await.unwrap();
         assert!(std::sync::Arc::ptr_eq(&received, &replay.initial[0]));
         assert_eq!(
             received.sse_data().as_ptr(),
@@ -859,7 +954,7 @@ mod tests {
             .unwrap();
         assert!(record.mark_running().await);
         record.append_stdout("ok\n".to_string()).await;
-        let subscription = record.subscribe(1).await;
+        let subscription = record.subscribe(1).await.unwrap();
         assert_eq!(
             subscription
                 .initial

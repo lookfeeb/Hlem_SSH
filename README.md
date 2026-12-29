@@ -7,7 +7,7 @@
 
 [下载安装包](https://github.com/lookfeeb/Hlem_SSH/releases/latest) · [开发与测试](#开发与测试) · [系统架构](#系统架构) · [目录与清理](#目录与清理)
 
-本文对应仓库版本 **0.0.63**。版本以 [package.json](package.json) 和 [Cargo.toml](src-tauri/Cargo.toml) 为准；发行工作流提供 Windows x64、x86、ARM64 安装包，其他平台目前没有对应发布流水线。
+本文对应仓库版本 **0.0.64**。版本以 [package.json](package.json) 和 [Cargo.toml](src-tauri/Cargo.toml) 为准；发行工作流提供 Windows x64、x86、ARM64 安装包，其他平台目前没有对应发布流水线。
 
 ## 功能概览
 
@@ -64,7 +64,7 @@ Tauri 会启动 `npm run dev`，Vite 固定监听 `http://127.0.0.1:5177`。`pre
 
 [build.ps1](build.ps1) 提供交互式构建和缓存清理。Cargo 的默认 release profile 已启用 thin LTO、单 codegen unit 和符号裁剪，脚本的“普通编译”仍沿用这组默认配置。
 
-前端 `tests/` 测试源码及其运行脚本已移除。当前保留 TypeScript / 生产构建检查、Rust 单元测试、SFTP 集成测试和性能基准。
+前端回归测试使用 Node 内置测试运行器。执行 `node --experimental-strip-types --test tools/*.test.mjs` 可检查系统信息解析、命令生成、编辑保存和传输重试。
 
 SFTP 集成与性能测试会启动临时本机服务：
 
@@ -235,6 +235,10 @@ flowchart TB
 
 目录访问与文件数据传输使用各自的复用路径。任务完成覆盖 / 源文件检查后先登记排队并返回，后台再调度传输；每个 SFTP 实例最多接受 128 个未结束任务。传输控制包含暂停、恢复与取消，记录合并会防止延迟响应覆盖较新的完成状态。
 
+重试传输时，只能使用同一会话配置下的连接。如果目标文件已经存在，需要重新确认覆盖。只有临时文件与原任务匹配、长度等于已确认连续写入的字节数时才会续传。程序异常退出或旧记录缺少可信进度时，从头传输。
+
+同一会话配置下，同一路径的文件不能并发保存。生成新版本后，旧版失败记录仍可查看，但不能再用它覆盖新内容。
+
 [russh-sftp 的本地副本](vendor/russh-sftp/) 通过 Cargo 的 `[patch.crates-io]` 接入，包含项目依赖的 SFTP 读管线能力，是构建输入。
 
 ### 端口转发
@@ -320,7 +324,7 @@ Invoke-RestMethod -Method Post -Headers $helmHeaders `
     -Uri "$helmBaseUrl/api/exec"
 ```
 
-长任务支持 stdout / stderr 事件流、状态查询和取消；SSE 断线后可使用 `Last-Event-ID` 在保留的事件历史内恢复。命令检查支持 `balanced`、`strict`，属于规则检查，不能替代操作系统权限或命令隔离。API Key 同时可访问所开放的管理端点，应仅交给可信的本机调用方。
+长任务支持 stdout / stderr 事件流、状态查询和取消；SSE 断线后可使用 `Last-Event-ID` 在保留的事件历史内恢复。历史不足时用 `snapshot` 替换已有输出，游标超过最新事件返回 HTTP 409。使用 `GET /api/jobs/{job_id}?summary=true` 可只查询状态与统计数据。命令检查支持 `balanced`、`strict`，属于规则检查，不能替代操作系统权限或命令隔离。API Key 同时可访问所开放的管理端点，应仅交给可信的本机调用方。
 
 ## 构建与更新
 

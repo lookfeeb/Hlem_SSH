@@ -23,6 +23,7 @@ type ApiServerConfigureResult = {
 };
 
 export type ApiLogEntry = {
+  id: string;
   timestamp: string;
   action: string;
   detail: string;

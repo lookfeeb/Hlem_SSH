@@ -366,8 +366,12 @@ export const BackupModal = memo(function BackupModal({
                 onConfirm={async () => {
                   const openCycle = currentOpenCycle();
                   if (!isCurrentOpenCycle(openCycle)) return;
-                  await onDeleteRecord(record.id, record.targetKind === "local");
-                  if (isCurrentOpenCycle(openCycle)) message.success("备份记录已删除");
+                  try {
+                    await onDeleteRecord(record.id, record.targetKind === "local");
+                    if (isCurrentOpenCycle(openCycle)) message.success("备份记录已删除");
+                  } catch (error) {
+                    if (isCurrentOpenCycle(openCycle)) message.error(getErrorMessage(error));
+                  }
                 }}
               >
                 <Tooltip title="删除备份记录" mouseEnterDelay={0.15}>

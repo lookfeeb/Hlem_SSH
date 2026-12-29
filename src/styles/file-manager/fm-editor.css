@@ -1466,8 +1466,7 @@
     grid-template-columns: 158px minmax(210px, 1fr) auto;
   }
 
-  .detachedEditorBrandCopy small,
-  .detachedEditorSyncSummary {
+  .detachedEditorBrandCopy small {
     display: none;
   }
 

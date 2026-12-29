@@ -245,16 +245,24 @@ async fn remove_remote_staging(sftp: &SftpSession, path: &str) -> AppResult<()> 
     }
 }
 
+// Preallocation and out-of-order writes can leave a full-sized file after a crash.
+fn can_resume(confirmed_prefix: u64, actual_size: u64, source_size: u64) -> bool {
+    confirmed_prefix > 0 && confirmed_prefix == actual_size && confirmed_prefix <= source_size
+}
+
 async fn prepare_remote_staging(
     sftp: &SftpSession,
     path: &str,
     source_size: u64,
-    resume: bool,
+    confirmed_prefix: u64,
 ) -> AppResult<u64> {
     let Some(metadata) = remote_staging_metadata(sftp, path).await? else {
         return Ok(0);
     };
-    if resume && metadata.is_regular() && !metadata.is_symlink() && metadata.len() <= source_size {
+    if metadata.is_regular()
+        && !metadata.is_symlink()
+        && can_resume(confirmed_prefix, metadata.len(), source_size)
+    {
         return Ok(metadata.len());
     }
     remove_remote_staging(sftp, path).await?;
@@ -274,16 +282,19 @@ async fn remove_local_staging(path: &str) -> AppResult<()> {
     }
 }
 
-async fn prepare_local_staging(path: &str, source_size: u64, resume: bool) -> AppResult<u64> {
+async fn prepare_local_staging(
+    path: &str,
+    source_size: u64,
+    confirmed_prefix: u64,
+) -> AppResult<u64> {
     let metadata = match tokio::fs::symlink_metadata(path).await {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
         Err(error) => return Err(remote_error(error)),
     };
-    if resume
-        && metadata.is_file()
+    if metadata.is_file()
         && !metadata.file_type().is_symlink()
-        && metadata.len() <= source_size
+        && can_resume(confirmed_prefix, metadata.len(), source_size)
     {
         return Ok(metadata.len());
     }
@@ -291,34 +302,22 @@ async fn prepare_local_staging(path: &str, source_size: u64, resume: bool) -> Ap
     Ok(0)
 }
 
-struct AbortOnDropTask<T>(Option<JoinHandle<T>>);
+struct ProgressTicker(JoinHandle<()>);
 
-impl<T> AbortOnDropTask<T> {
-    fn new(handle: JoinHandle<T>) -> Self {
-        Self(Some(handle))
-    }
-
-    async fn join(mut self) -> Option<Result<T, tokio::task::JoinError>> {
-        let handle = self.0.take()?;
-        Some(handle.await)
+impl ProgressTicker {
+    async fn stop(mut self) {
+        self.0.abort();
+        if let Err(error) = (&mut self.0).await {
+            if !error.is_cancelled() {
+                log::warn!("transfer progress ticker failed: {error}");
+            }
+        }
     }
 }
 
-impl<T> Drop for AbortOnDropTask<T> {
+impl Drop for ProgressTicker {
     fn drop(&mut self) {
-        if let Some(handle) = self.0.take() {
-            handle.abort();
-        }
-    }
-}
-
-async fn await_progress_ticker(handle: AbortOnDropTask<()>, transfer_id: &str) {
-    match handle.join().await {
-        Some(Err(error)) if !error.is_cancelled() => {
-            eprintln!("[helm] transfer progress ticker failed: {transfer_id}: {error}");
-        }
-        Some(_) => {}
-        None => log::warn!("transfer progress ticker handle missing: {transfer_id}"),
+        self.0.abort();
     }
 }
 
@@ -410,10 +409,10 @@ pub(super) async fn run_transfer(
                 .map_err(remote_error)?
                 .len();
             let resume_from =
-                prepare_remote_staging(&sftp, &staging_path, local_size, request.resume).await?;
+                prepare_remote_staging(&sftp, &staging_path, local_size, request.resume_bytes)
+                    .await?;
             let mut staged_request = request.clone();
             staged_request.remote_path = staging_path.clone();
-            staged_request.resume = false;
 
             let should_parallel = resume_from == 0 && worker_parts >= 2;
 
@@ -443,7 +442,7 @@ pub(super) async fn run_transfer(
                         .map_err(remote_error)?;
                 }
                 let remote_flags = if resume_from > 0 {
-                    OpenFlags::CREATE | OpenFlags::WRITE
+                    OpenFlags::WRITE
                 } else {
                     OpenFlags::CREATE | OpenFlags::TRUNCATE | OpenFlags::WRITE
                 };
@@ -463,15 +462,13 @@ pub(super) async fn run_transfer(
                     emit_transfer_progress(runtime, app, &info.transfer_id, resume_from, 0.0).await;
                 }
 
-                let stop_progress = Arc::new(AtomicBool::new(false));
-                let progress_handle = spawn_progress_ticker(
-                    runtime.clone(),
-                    app.clone(),
-                    info.transfer_id.clone(),
-                    bytes_done.clone(),
-                    cancel.clone(),
-                    paused.clone(),
-                    stop_progress.clone(),
+                let ticker = spawn_progress_ticker(
+                    runtime,
+                    app,
+                    &info.transfer_id,
+                    &bytes_done,
+                    &cancel,
+                    &paused,
                 );
 
                 let result = copy_async_with_pause_gate(
@@ -485,10 +482,26 @@ pub(super) async fn run_transfer(
                 )
                 .await;
 
-                stop_progress.store(true, Ordering::Relaxed);
-                await_progress_ticker(progress_handle, &info.transfer_id).await;
+                ticker.stop().await;
 
-                result?;
+                if let Err(error) = result {
+                    if matches!(
+                        timeout(
+                            Duration::from_secs(SFTP_REQUEST_TIMEOUT_SECS),
+                            remote.shutdown()
+                        )
+                        .await,
+                        Ok(Ok(()))
+                    ) {
+                        runtime
+                            .confirm_transfer_prefix(
+                                &info.transfer_id,
+                                bytes_done.load(Ordering::Relaxed),
+                            )
+                            .await;
+                    }
+                    return Err(error);
+                }
                 remote.shutdown().await.map_err(remote_error)?;
 
                 let final_bytes = bytes_done.load(Ordering::Relaxed);
@@ -505,19 +518,6 @@ pub(super) async fn run_transfer(
                     remote_size, local_size
                 )));
             }
-            if transfer_source_state(&sftp, &request).await? != expected_source {
-                return Err(AppError::Remote(
-                    "上传源文件在传输过程中发生变化，请重新开始传输".to_string(),
-                ));
-            }
-            runtime
-                .replace_remote_file(
-                    &request.sftp_id,
-                    &staging_path,
-                    &request.remote_path,
-                    request.overwrite,
-                )
-                .await?;
         }
         TransferDirection::Download => {
             let remote_size = sftp
@@ -531,10 +531,9 @@ pub(super) async fn run_transfer(
                     .map_err(remote_error)?;
             }
             let resume_from =
-                prepare_local_staging(&staging_path, remote_size, request.resume).await?;
+                prepare_local_staging(&staging_path, remote_size, request.resume_bytes).await?;
             let mut staged_request = request.clone();
             staged_request.local_path = staging_path.clone();
-            staged_request.resume = false;
 
             // 大文件 + 非续传：走多 File handle 并行下载以提升高延迟链路吞吐。
             let should_parallel = resume_from == 0 && worker_parts >= 2;
@@ -561,7 +560,6 @@ pub(super) async fn run_transfer(
                     .map_err(remote_error)?;
                 let mut local = if resume_from > 0 {
                     OpenOptions::new()
-                        .create(true)
                         .truncate(false)
                         .write(true)
                         .open(&staging_path)
@@ -586,15 +584,13 @@ pub(super) async fn run_transfer(
                     emit_transfer_progress(runtime, app, &info.transfer_id, resume_from, 0.0).await;
                 }
 
-                let stop_progress = Arc::new(AtomicBool::new(false));
-                let progress_handle = spawn_progress_ticker(
-                    runtime.clone(),
-                    app.clone(),
-                    info.transfer_id.clone(),
-                    bytes_done.clone(),
-                    cancel.clone(),
-                    paused.clone(),
-                    stop_progress.clone(),
+                let ticker = spawn_progress_ticker(
+                    runtime,
+                    app,
+                    &info.transfer_id,
+                    &bytes_done,
+                    &cancel,
+                    &paused,
                 );
 
                 let mut local_writer = BufWriter::with_capacity(LOCAL_DOWNLOAD_BUF_CAPACITY, local);
@@ -609,10 +605,21 @@ pub(super) async fn run_transfer(
                 )
                 .await;
 
-                stop_progress.store(true, Ordering::Relaxed);
-                await_progress_ticker(progress_handle, &info.transfer_id).await;
+                ticker.stop().await;
 
-                result?;
+                if let Err(error) = result {
+                    if local_writer.flush().await.is_ok()
+                        && local_writer.get_ref().sync_data().await.is_ok()
+                    {
+                        runtime
+                            .confirm_transfer_prefix(
+                                &info.transfer_id,
+                                bytes_done.load(Ordering::Relaxed),
+                            )
+                            .await;
+                    }
+                    return Err(error);
+                }
                 remote.shutdown().await.map_err(remote_error)?;
 
                 let final_bytes = bytes_done.load(Ordering::Relaxed);
@@ -628,11 +635,37 @@ pub(super) async fn run_transfer(
                     local_size, remote_size
                 )));
             }
-            if transfer_source_state(&sftp, &request).await? != expected_source {
-                return Err(AppError::Remote(
-                    "远端源文件在传输过程中发生变化，请重新开始传输".to_string(),
-                ));
-            }
+        }
+    }
+    // A pause during source validation invalidates that check. Repeat it after resume.
+    loop {
+        pause_gate.wait_if_paused().await?;
+        ensure_transfer_not_canceled(&cancel)?;
+        if transfer_source_state(&sftp, &request).await? != expected_source {
+            return Err(AppError::Remote(
+                "传输源文件在传输过程中发生变化，请重新开始传输".to_string(),
+            ));
+        }
+        let mut records = runtime.transfers.write().await;
+        let record = records
+            .get_mut(&info.transfer_id)
+            .ok_or_else(|| AppError::missing_transfer(&info.transfer_id))?;
+        if record.try_begin_commit()? {
+            break;
+        }
+    }
+    match request.direction {
+        TransferDirection::Upload => {
+            runtime
+                .replace_remote_file(
+                    &request.sftp_id,
+                    &staging_path,
+                    &request.remote_path,
+                    request.overwrite,
+                )
+                .await?;
+        }
+        TransferDirection::Download => {
             sync_and_replace_local(&staging_path, &request.local_path, request.overwrite).await?;
         }
     }
@@ -688,6 +721,27 @@ where
     copy_async_with_pause_gate(src, dst, buffer_size, cancel, paused, None, bytes_done).await
 }
 
+// An earlier WRITE can be rejected while a subsequent flush or close succeeds.
+// The failed range must not be included in a checkpoint, even if its length matches.
+async fn checked_destination_io<F>(
+    operation: F,
+    io_timeout: Duration,
+    timeout_message: &str,
+    checkpoint: &AtomicU64,
+) -> AppResult<()>
+where
+    F: std::future::Future<Output = std::io::Result<()>>,
+{
+    let result = match timeout(io_timeout, operation).await {
+        Ok(result) => result.map_err(remote_error),
+        Err(_) => Err(AppError::Remote(timeout_message.to_string())),
+    };
+    if result.is_err() {
+        checkpoint.store(0, Ordering::Relaxed);
+    }
+    result
+}
+
 async fn copy_async_with_pause_gate<R, W>(
     src: &mut R,
     dst: &mut W,
@@ -723,16 +777,22 @@ where
         } else {
             wait_while_paused(paused, cancel).await?;
         }
-        timeout(io_timeout, dst.write_all(&buffer[..read]))
-            .await
-            .map_err(|_| AppError::Remote("传输写入超时（连接可能已中断）".to_string()))?
-            .map_err(remote_error)?;
+        checked_destination_io(
+            dst.write_all(&buffer[..read]),
+            io_timeout,
+            "传输写入超时（连接可能已中断）",
+            bytes_done,
+        )
+        .await?;
         bytes_done.fetch_add(read as u64, Ordering::Relaxed);
     }
-    timeout(io_timeout, dst.flush())
-        .await
-        .map_err(|_| AppError::Remote("传输刷盘超时（连接可能已中断）".to_string()))?
-        .map_err(remote_error)?;
+    checked_destination_io(
+        dst.flush(),
+        io_timeout,
+        "传输刷盘超时（连接可能已中断）",
+        bytes_done,
+    )
+    .await?;
     Ok(())
 }
 
@@ -800,18 +860,18 @@ pub(super) fn ensure_transfer_not_canceled(cancel: &AtomicBool) -> AppResult<()>
 
 /// UI 层定期 ticker：每 250ms 读 bytes_done 原子，按 1MB 阈值节流上报进度。
 /// 速度值做 EWMA 平滑；低速链路超过 2 秒也上报一次，避免 UI 长时间停在旧速度。
-/// 配合 copy_async 使用：调用方先 spawn 这个 ticker，再调 copy_async；
-/// copy_async 返回后 abort 或让其自然退出（cancel 置位时也会退）。
+/// The owner stops the ticker before final progress and aborts it on cancellation.
 fn spawn_progress_ticker(
-    runtime: RemoteRuntime,
-    app: AppHandle,
-    transfer_id: String,
-    bytes_done: Arc<AtomicU64>,
-    cancel: Arc<AtomicBool>,
-    paused: Arc<AtomicBool>,
-    stop: Arc<AtomicBool>,
-) -> AbortOnDropTask<()> {
-    AbortOnDropTask::new(tokio::spawn(async move {
+    runtime: &RemoteRuntime,
+    app: &AppHandle,
+    transfer_id: &str,
+    bytes_done: &Arc<AtomicU64>,
+    cancel: &Arc<AtomicBool>,
+    paused: &Arc<AtomicBool>,
+) -> ProgressTicker {
+    let (runtime, app, transfer_id) = (runtime.clone(), app.clone(), transfer_id.to_owned());
+    let (bytes_done, cancel, paused) = (bytes_done.clone(), cancel.clone(), paused.clone());
+    ProgressTicker(tokio::spawn(async move {
         let mut last_bytes: u64 = bytes_done.load(Ordering::Relaxed);
         let mut last_time = Instant::now();
         let mut smoothed_speed = 0.0;
@@ -819,7 +879,7 @@ fn spawn_progress_ticker(
         let mut interval = tokio::time::interval(TRANSFER_PROGRESS_MIN_INTERVAL);
         loop {
             interval.tick().await;
-            if stop.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed) {
+            if cancel.load(Ordering::Relaxed) {
                 break;
             }
             let now = Instant::now();
@@ -1066,10 +1126,13 @@ where
         } else {
             wait_while_paused(paused, cancel).await?;
         }
-        timeout(io_timeout, dst.write_all(&buffer[..read]))
-            .await
-            .map_err(|_| AppError::Remote("传输写入超时（连接可能已中断）".to_string()))?
-            .map_err(remote_error)?;
+        checked_destination_io(
+            dst.write_all(&buffer[..read]),
+            io_timeout,
+            "传输写入超时（连接可能已中断）",
+            part_bytes_done.unwrap_or(bytes_done),
+        )
+        .await?;
         bytes_done.fetch_add(read as u64, Ordering::Relaxed);
         if let Some(part_bytes_done) = part_bytes_done {
             part_bytes_done.fetch_add(read as u64, Ordering::Relaxed);
@@ -1077,10 +1140,13 @@ where
         remaining -= read as u64;
     }
     if flush_destination {
-        timeout(io_timeout, dst.flush())
-            .await
-            .map_err(|_| AppError::Remote("传输刷盘超时（连接可能已中断）".to_string()))?
-            .map_err(remote_error)?;
+        checked_destination_io(
+            dst.flush(),
+            io_timeout,
+            "传输刷盘超时（连接可能已中断）",
+            part_bytes_done.unwrap_or(bytes_done),
+        )
+        .await?;
     }
     Ok(())
 }
@@ -1117,15 +1183,13 @@ async fn run_parallel_upload(options: ParallelTransferOptions<'_>) -> AppResult<
     }
 
     let bytes_done = Arc::new(AtomicU64::new(0));
-    let stop_progress = Arc::new(AtomicBool::new(false));
-    let progress_handle = spawn_progress_ticker(
-        runtime.clone(),
-        app.clone(),
-        info.transfer_id.clone(),
-        bytes_done.clone(),
-        cancel.clone(),
-        paused.clone(),
-        stop_progress.clone(),
+    let ticker = spawn_progress_ticker(
+        runtime,
+        app,
+        &info.transfer_id,
+        &bytes_done,
+        &cancel,
+        &paused,
     );
 
     let chunk_size = local_size / parts;
@@ -1219,8 +1283,7 @@ async fn run_parallel_upload(options: ParallelTransferOptions<'_>) -> AppResult<
         }
     }
 
-    stop_progress.store(true, Ordering::Relaxed);
-    await_progress_ticker(progress_handle, &info.transfer_id).await;
+    ticker.stop().await;
 
     if let Some(error) = first_error {
         let resumable_prefix = contiguous_parallel_prefix(local_size, parts, &part_progress);
@@ -1237,6 +1300,10 @@ async fn run_parallel_upload(options: ParallelTransferOptions<'_>) -> AppResult<
             );
             let cleanup_sftp = sftp_record.next_transfer_session().await;
             let _ = remove_remote_staging(&cleanup_sftp, &request.remote_path).await;
+        } else {
+            runtime
+                .confirm_transfer_prefix(&info.transfer_id, resumable_prefix)
+                .await;
         }
         return Err(error);
     }
@@ -1302,15 +1369,13 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
     }
 
     let bytes_done = Arc::new(AtomicU64::new(0));
-    let stop_progress = Arc::new(AtomicBool::new(false));
-    let progress_handle = spawn_progress_ticker(
-        runtime.clone(),
-        app.clone(),
-        info.transfer_id.clone(),
-        bytes_done.clone(),
-        cancel.clone(),
-        paused.clone(),
-        stop_progress.clone(),
+    let ticker = spawn_progress_ticker(
+        runtime,
+        app,
+        &info.transfer_id,
+        &bytes_done,
+        &cancel,
+        &paused,
     );
 
     let chunk_size = remote_size / parts;
@@ -1382,8 +1447,9 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
                     &task_part_bytes_done,
                 )
                 .await;
-                if copy_result.is_err() {
-                    let _ = local_writer.flush().await;
+                if copy_result.is_err() && local_writer.flush().await.is_err() {
+                    // A buffered write is not a durable prefix if flushing it failed.
+                    task_part_bytes_done.store(0, Ordering::Relaxed);
                 }
                 copy_result?;
                 remote_file.shutdown().await.map_err(remote_error)
@@ -1407,8 +1473,7 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
         }
     }
 
-    stop_progress.store(true, Ordering::Relaxed);
-    await_progress_ticker(progress_handle, &info.transfer_id).await;
+    ticker.stop().await;
 
     if let Some(error) = first_error {
         let resumable_prefix = contiguous_parallel_prefix(remote_size, parts, &part_progress);
@@ -1417,7 +1482,10 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
             .open(&request.local_path)
             .await
         {
-            Ok(file) => file.set_len(resumable_prefix).await,
+            Ok(file) => match file.set_len(resumable_prefix).await {
+                Ok(()) => file.sync_data().await,
+                Err(error) => Err(error),
+            },
             Err(error) => Err(error),
         };
         if let Err(truncate_error) = truncate_result {
@@ -1425,6 +1493,10 @@ async fn run_parallel_download(options: ParallelTransferOptions<'_>) -> AppResul
                 "failed to truncate interrupted parallel download staging file: {truncate_error}"
             );
             let _ = remove_local_staging(&request.local_path).await;
+        } else {
+            runtime
+                .confirm_transfer_prefix(&info.transfer_id, resumable_prefix)
+                .await;
         }
         return Err(error);
     }
@@ -1588,7 +1660,7 @@ mod tests {
         tokio::fs::write(&staging, b"partial").await.unwrap();
 
         assert_eq!(
-            prepare_local_staging(&staging.to_string_lossy(), 32, true)
+            prepare_local_staging(&staging.to_string_lossy(), 32, 7)
                 .await
                 .unwrap(),
             7,
@@ -1596,12 +1668,51 @@ mod tests {
         assert!(staging.exists());
 
         assert_eq!(
-            prepare_local_staging(&staging.to_string_lossy(), 4, true)
+            prepare_local_staging(&staging.to_string_lossy(), 4, 7)
                 .await
                 .unwrap(),
             0,
         );
         assert!(!staging.exists());
+    }
+
+    #[tokio::test]
+    async fn rejected_write_invalidates_the_entire_pending_prefix() {
+        let progress = AtomicU64::new(4096);
+        let rejected = async { Err(std::io::Error::other("write failed")) };
+        assert!(super::checked_destination_io(
+            rejected,
+            std::time::Duration::from_secs(1),
+            "timeout",
+            &progress
+        )
+        .await
+        .is_err());
+        assert_eq!(progress.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn preallocated_download_without_a_matching_checkpoint_restarts() {
+        let directory = tempdir().unwrap();
+        let staging = directory.path().join(".helm-incomplete.part");
+        let size = 16 * 1024 * 1024;
+        for confirmed in [0, 4096] {
+            tokio::fs::write(&staging, vec![7; 4096]).await.unwrap();
+            let file = tokio::fs::OpenOptions::new()
+                .write(true)
+                .open(&staging)
+                .await
+                .unwrap();
+            file.set_len(size).await.unwrap();
+            drop(file);
+            assert_eq!(
+                prepare_local_staging(&staging.to_string_lossy(), size, confirmed)
+                    .await
+                    .unwrap(),
+                0
+            );
+            assert!(!staging.exists());
+        }
     }
 
     #[test]
@@ -1613,7 +1724,7 @@ mod tests {
             remote_path: "/tmp/target.bin".to_string(),
             overwrite: false,
             accelerated: false,
-            resume: true,
+            resume_bytes: 0,
         };
         let source = TransferSourceState {
             bytes_total: 42,

@@ -41,7 +41,7 @@ try {
   $fixture = Get-Content -LiteralPath $fixtureOutput -Raw | ConvertFrom-Json
   $env:HELM_TEST_SFTP_PORT = [string]$fixture.port
   $env:HELM_TEST_SFTP_FINGERPRINT = [string]$fixture.fingerprint
-  & cargo test --manifest-path (Join-Path $projectRoot "src-tauri\Cargo.toml") concurrent_sftp_open_reuses_one_session_per_connection -- --ignored --nocapture
+  & cargo test --lib --manifest-path (Join-Path $projectRoot "src-tauri\Cargo.toml") concurrent_sftp_open_reuses_one_session_per_connection -- --ignored --nocapture
   if ($LASTEXITCODE -ne 0) {
     throw "SFTP 复用集成测试失败，退出码：$LASTEXITCODE"
   }

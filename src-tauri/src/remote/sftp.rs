@@ -12,21 +12,41 @@ pub(super) async fn search_remote_file_with_find(
     if result.timed_out {
         return Ok(None);
     }
-    Ok(result
-        .stdout
-        .lines()
-        .map(str::trim)
-        .find(|line| !line.is_empty())
-        .map(normalize_remote_path))
+    Ok(first_find_match(&result.stdout))
+}
+
+fn first_find_match(output: &str) -> Option<String> {
+    // Require a complete NUL-delimited path, including any embedded newlines.
+    let (path, _) = output.split_once('\0')?;
+    (!path.is_empty()).then(|| path.to_owned())
 }
 
 pub(super) fn build_remote_find_command(base_path: &str, keyword: &str) -> String {
-    let pattern = format!("*{keyword}*");
+    let mut pattern = String::with_capacity(keyword.len() + 2);
+    pattern.push('*');
+    for ch in keyword.chars() {
+        if matches!(ch, '\\' | '*' | '?' | '[' | ']') {
+            pattern.push('\\');
+        }
+        pattern.push(ch);
+    }
+    pattern.push('*');
     format!(
-        "command -v find >/dev/null 2>&1 && find {} -iname {} -print -quit 2>/dev/null",
+        "command -v find >/dev/null 2>&1 && find {} -mindepth 1 -iname {} -print0 -quit 2>/dev/null",
         shell_quote(&normalize_remote_path(base_path)),
         shell_quote(&pattern)
     )
+}
+
+#[test]
+fn find_matches_literal_patterns_and_preserves_whitespace() {
+    let command = build_remote_find_command("/tmp/app", r"[a]*?\file");
+    assert!(command.contains(r"-iname '*\[a\]\*\?\\file*'"));
+    assert_eq!(
+        first_find_match("/dir/a\nb \0").as_deref(),
+        Some("/dir/a\nb ")
+    );
+    assert_eq!(first_find_match("/dir/incomplete"), None);
 }
 
 pub(super) fn shell_quote(value: &str) -> String {
@@ -37,10 +57,6 @@ pub(super) fn build_remote_mkdir_command(path: &str) -> String {
     remote_file_command(r#"mkdir -p -- "$1""#, &[normalize_remote_path(path)])
 }
 
-pub(super) fn build_remote_create_file_command(path: &str) -> String {
-    remote_file_command(r#": > "$1""#, &[normalize_remote_path(path)])
-}
-
 pub(super) fn build_remote_delete_command(path: &str, recursive: bool) -> String {
     let script = if recursive {
         r#"[ -e "$1" ] || [ -L "$1" ] || { printf "%s\n" "路径不存在: $1" >&2; exit 1; }; rm -rf -- "$1""#
@@ -48,13 +64,6 @@ pub(super) fn build_remote_delete_command(path: &str, recursive: bool) -> String
         r#"[ -e "$1" ] || [ -L "$1" ] || { printf "%s\n" "路径不存在: $1" >&2; exit 1; }; if [ -d "$1" ] && [ ! -L "$1" ]; then rmdir -- "$1"; else rm -f -- "$1"; fi"#
     };
     remote_file_command(script, &[normalize_remote_path(path)])
-}
-
-pub(super) fn build_remote_rename_command(from: &str, to: &str) -> String {
-    remote_file_command(
-        r#"[ -e "$1" ] || [ -L "$1" ] || { printf "%s\n" "路径不存在: $1" >&2; exit 1; }; if [ -d "$2" ] && [ ! -L "$2" ]; then printf "%s\n" "目标已存在且是目录: $2" >&2; exit 1; fi; mv -- "$1" "$2""#,
-        &[normalize_remote_path(from), normalize_remote_path(to)],
-    )
 }
 
 pub(super) fn build_remote_replace_command(from: &str, to: &str, overwrite: bool) -> String {
@@ -70,10 +79,53 @@ pub(super) fn build_remote_replace_command(from: &str, to: &str, overwrite: bool
     )
 }
 
-pub(super) fn build_remote_copy_command(from: &str, to: &str) -> String {
+pub(super) fn build_remote_file_operation(
+    from: &str,
+    to: &str,
+    copy: bool,
+    overwrite: bool,
+) -> String {
+    // -T keeps the last operand a path even if a directory appears after validation.
+    // -n can silently skip a collision. Check the move source or verbose copy output.
+    let operation = match (copy, overwrite) {
+        (false, false) => {
+            r#"mv -nT -- "$1" "$2" || exit 1
+if [ -e "$1" ] || [ -L "$1" ]; then conflict; fi"#
+        }
+        (false, true) => r#"mv -fT -- "$1" "$2""#,
+        (true, false) => {
+            r#"if [ -d "$1" ] && [ ! -L "$1" ]; then
+    mkdir -- "$2" || exit 1
+    cp -anT -- "$1" "$2"
+else
+    copied=$(cp -anTv -- "$1" "$2") || exit 1
+    [ -n "$copied" ] || conflict
+fi"#
+        }
+        (true, true) => r#"cp -aT -- "$1" "$2""#,
+    };
+    let script = format!(
+        r#"conflict() {{ printf '%s\n' '{REMOTE_TARGET_EXISTS_MARKER}' >&2; exit 17; }}
+[ -e "$1" ] || [ -L "$1" ] || {{ echo "路径不存在: $1" >&2; exit 1; }}
+if [ -L "$2" ]; then echo "目标是软链接，拒绝替换: $2" >&2; exit 1; fi
+if [ -e "$2" ]; then
+    if [ -d "$2" ]; then
+        [ "$3" = copy ] && [ -d "$1" ] && [ ! -L "$1" ] || {{ echo "目标已存在且是目录: $2" >&2; exit 1; }}
+    elif [ ! -f "$2" ] || {{ [ -d "$1" ] && [ ! -L "$1" ]; }}; then
+        echo "目标类型不匹配: $2" >&2; exit 1
+    fi
+    [ "$4" = overwrite ] || conflict
+fi
+{operation}"#
+    );
     remote_file_command(
-        r#"[ -e "$1" ] || [ -L "$1" ] || { printf "%s\n" "路径不存在: $1" >&2; exit 1; }; if [ -d "$1" ] && [ ! -L "$1" ]; then mkdir -p -- "$2" && cp -a -- "$1"/. "$2"/; else if [ -d "$2" ] && [ ! -L "$2" ]; then printf "%s\n" "目标已存在且是目录: $2" >&2; exit 1; fi; cp -a -- "$1" "$2"; fi"#,
-        &[normalize_remote_path(from), normalize_remote_path(to)],
+        &script,
+        &[
+            normalize_remote_path(from),
+            normalize_remote_path(to),
+            if copy { "copy" } else { "move" }.into(),
+            if overwrite { "overwrite" } else { "exclusive" }.into(),
+        ],
     )
 }
 

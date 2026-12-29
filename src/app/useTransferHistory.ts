@@ -1,9 +1,8 @@
 import { useRef, useState } from "react";
 import { remoteApi } from "../api/remoteApi";
 import { useMountedRef } from "../lib/reactLifecycle";
-import { loadStableSnapshot } from "../lib/stableSnapshot";
-import { mergeClearedTransferSnapshot } from "../lib/transferRecords";
-import type { TransferHistorySnapshot, TransferInfo } from "../types";
+import { isActiveTransfer, mergeTransferSnapshot, transferUpdatedAt } from "../lib/transferRecords";
+import type { TransferInfo } from "../types";
 
 const TRANSFER_HISTORY_LIMIT = 100;
 
@@ -11,9 +10,8 @@ export function useTransferHistory() {
   const [transfers, setTransfersState] = useState<TransferInfo[]>([]);
   const transfersRef = useRef(transfers);
   const mountedRef = useMountedRef();
-  const eventVersionRef = useRef(0);
-  const stateEpochRef = useRef(0);
-  const refreshRequestRef = useRef(0);
+  const historyRequestRef = useRef(0);
+  const pendingClearRef = useRef<ReturnType<typeof remoteApi.clearFinishedTransferHistory> | null>(null);
 
   function setTransfers(nextTransfers: TransferInfo[]) {
     const next = limitTransferHistory(nextTransfers);
@@ -22,47 +20,43 @@ export function useTransferHistory() {
     setTransfersState(next);
   }
 
-  function applyTransferHistorySnapshot(snapshot: TransferHistorySnapshot) {
-    setTransfers(snapshot.transfers);
-  }
-
   async function refreshTransferHistory() {
-    const requestId = ++refreshRequestRef.current;
-    const epoch = stateEpochRef.current;
-    const snapshot = await loadStableSnapshot(
-      remoteApi.transferHistorySnapshot,
-      () => eventVersionRef.current,
-      () => (
-        mountedRef.current &&
-        requestId === refreshRequestRef.current &&
-        epoch === stateEpochRef.current
-      ),
-    );
-    if (snapshot) applyTransferHistorySnapshot(snapshot);
+    const requestId = ++historyRequestRef.current;
+    const before = transfersRef.current;
+    const snapshot = await remoteApi.transferHistorySnapshot();
+    // 清空失败时仍需显示启动时读取的历史。成功时由清空响应更新列表。
+    const clearing = pendingClearRef.current;
+    if (clearing) await clearing.catch(() => undefined);
+    if (!mountedRef.current || requestId !== historyRequestRef.current) return;
+    setTransfers(mergeTransferSnapshot(before, transfersRef.current, snapshot.transfers));
   }
 
   function setPersistedTransfers(updater: TransferInfo[] | ((current: TransferInfo[]) => TransferInfo[])) {
-    eventVersionRef.current += 1;
     setTransfers(typeof updater === "function" ? updater(transfersRef.current) : updater);
   }
 
   function resetTransferHistory(nextTransfers: TransferInfo[] = []) {
-    stateEpochRef.current += 1;
-    eventVersionRef.current += 1;
-    refreshRequestRef.current += 1;
+    historyRequestRef.current += 1;
+    pendingClearRef.current = null;
     setTransfers(nextTransfers);
   }
 
   async function clearFinishedTransferHistory() {
-    const eventVersion = eventVersionRef.current;
-    const snapshot = await remoteApi.clearFinishedTransferHistory();
-    if (!mountedRef.current) return;
-    if (eventVersion === eventVersionRef.current) {
-      applyTransferHistorySnapshot(snapshot);
+    if (pendingClearRef.current) {
+      await pendingClearRef.current;
       return;
     }
-    // 清理期间可能有新任务或完成事件，旧响应只负责删除后端已清掉的历史项。
-    setTransfers(mergeClearedTransferSnapshot(transfersRef.current, snapshot.transfers));
+    const before = transfersRef.current;
+    const clearing = remoteApi.clearFinishedTransferHistory();
+    pendingClearRef.current = clearing;
+    try {
+      const snapshot = await clearing;
+      if (!mountedRef.current || pendingClearRef.current !== clearing) return;
+      historyRequestRef.current += 1;
+      setTransfers(mergeTransferSnapshot(before, transfersRef.current, snapshot.transfers));
+    } finally {
+      if (pendingClearRef.current === clearing) pendingClearRef.current = null;
+    }
   }
 
   return {
@@ -71,18 +65,17 @@ export function useTransferHistory() {
     setPersistedTransfers,
     resetTransferHistory,
     refreshTransferHistory,
-    applyTransferHistorySnapshot,
     clearFinishedTransferHistory,
   };
 }
 
 function limitTransferHistory(transfers: TransferInfo[]) {
   const byUpdatedDesc = (left: TransferInfo, right: TransferInfo) =>
-    Date.parse(right.updatedAt || right.createdAt) - Date.parse(left.updatedAt || left.createdAt);
+    transferUpdatedAt(right) - transferUpdatedAt(left);
   const active: TransferInfo[] = [];
   const finished: TransferInfo[] = [];
   for (const item of transfers) {
-    if (item.status === "queued" || item.status === "running" || item.status === "paused") {
+    if (isActiveTransfer(item)) {
       active.push(item);
     } else {
       finished.push(item);

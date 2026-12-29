@@ -270,9 +270,30 @@ impl RemoteRuntime {
         path: String,
     ) -> AppResult<()> {
         let path = normalize_remote_path(&path);
-        self.run_sftp_file_command(sftp_id, build_remote_create_file_command(&path), "创建文件")
-            .await?;
+        ensure_not_root_path(&path, "不能创建根目录")?;
+        self.create_file_exclusive(sftp_id, &path).await?;
         emit_sftp_changed(app, sftp_id, &path);
+        Ok(())
+    }
+
+    pub(super) async fn create_file_exclusive(&self, sftp_id: &str, path: &str) -> AppResult<()> {
+        let sftp = self.sftp_session(sftp_id).await?;
+        let mut file = match sftp
+            .open_with_flags(
+                path.to_string(),
+                OpenFlags::CREATE | OpenFlags::EXCLUDE | OpenFlags::WRITE,
+            )
+            .await
+        {
+            Ok(file) => file,
+            Err(error) => {
+                if sftp.symlink_metadata(path.to_string()).await.is_ok() {
+                    return Err(AppError::InvalidInput(format!("目标已存在: {path}")));
+                }
+                return Err(remote_error(error));
+            }
+        };
+        file.shutdown().await.map_err(remote_error)?;
         Ok(())
     }
 
@@ -295,43 +316,42 @@ impl RemoteRuntime {
         Ok(())
     }
 
-    pub async fn sftp_rename(
+    pub async fn sftp_move_or_copy(
         &self,
         app: &AppHandle,
         sftp_id: &str,
         from: String,
         to: String,
+        copy: bool,
+        overwrite: bool,
     ) -> AppResult<()> {
         let from = normalize_remote_path(&from);
         let to = normalize_remote_path(&to);
-        ensure_not_root_path(&from, "不能移动根目录")?;
+        let action = if copy { "复制" } else { "移动" };
+        ensure_not_root_path(&from, "不能移动或复制根目录")?;
+        ensure_not_root_path(&to, "不能替换根目录")?;
         if from == to {
             return Ok(());
         }
-        ensure_not_same_or_child_path(&from, &to, "不能把目录移动到自身或子目录")?;
-        self.run_sftp_file_command(sftp_id, build_remote_rename_command(&from, &to), "移动")
+        ensure_not_same_or_child_path(&from, &to, "不能移动或复制到自身或子目录")?;
+        let connection_id = self.sftp_record(sftp_id).await?.info.connection_id;
+        let result = self
+            .exec_on_connection(
+                &connection_id,
+                build_remote_file_operation(&from, &to, copy, overwrite),
+                Some(SFTP_FILE_OPERATION_TIMEOUT_MS),
+            )
             .await?;
-        emit_sftp_changed(app, sftp_id, &from);
-        emit_sftp_changed(app, sftp_id, &to);
-        Ok(())
-    }
-
-    pub async fn sftp_copy(
-        &self,
-        app: &AppHandle,
-        sftp_id: &str,
-        from: String,
-        to: String,
-    ) -> AppResult<()> {
-        let from = normalize_remote_path(&from);
-        let to = normalize_remote_path(&to);
-        ensure_not_root_path(&from, "不能复制根目录")?;
-        if from == to {
-            return Ok(());
+        if !overwrite
+            && result.exit_status == Some(17)
+            && result
+                .stderr
+                .lines()
+                .any(|line| line == REMOTE_TARGET_EXISTS_MARKER)
+        {
+            return Err(AppError::TransferNeedsOverwrite(to));
         }
-        ensure_not_same_or_child_path(&from, &to, "不能把目录复制到自身或子目录")?;
-        self.run_sftp_file_command(sftp_id, build_remote_copy_command(&from, &to), "复制")
-            .await?;
+        ensure_remote_file_command_success(result, action)?;
         emit_sftp_changed(app, sftp_id, &from);
         emit_sftp_changed(app, sftp_id, &to);
         Ok(())
@@ -354,7 +374,8 @@ impl RemoteRuntime {
         remote.shutdown().await.map_err(remote_error)?;
         String::from_utf8(data).map_err(|_| {
             AppError::InvalidInput(
-                "仅支持 UTF-8 文本编辑。其他编码文本请先转换；二进制或加密文件请使用专用工具。".to_string(),
+                "仅支持 UTF-8 文本编辑。其他编码文本请先转换；二进制或加密文件请使用专用工具。"
+                    .to_string(),
             )
         })
     }

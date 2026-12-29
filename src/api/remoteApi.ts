@@ -57,8 +57,10 @@ export const remoteApi = {
   createFile: (sftpId: string, path: string) => call<void>("sftp_create_file", { sftpId, path }),
   delete: (sftpId: string, path: string, recursive = false) =>
     call<void>("sftp_delete", { sftpId, path, recursive }),
-  rename: (sftpId: string, from: string, to: string) => call<void>("sftp_rename", { sftpId, from, to }),
-  copy: (sftpId: string, from: string, to: string) => call<void>("sftp_copy", { sftpId, from, to }),
+  rename: (sftpId: string, from: string, to: string, overwrite = false) =>
+    call<void>("sftp_rename", { sftpId, from, to, overwrite }),
+  copy: (sftpId: string, from: string, to: string, overwrite = false) =>
+    call<void>("sftp_copy", { sftpId, from, to, overwrite }),
   pathExists: (sftpId: string, path: string) => call<boolean>("sftp_exists", { sftpId, path }),
   readText: (sftpId: string, path: string) => call<string>("sftp_read_text", { sftpId, path }, { timeoutMs: 5 * 60_000 }),
   writeText: (sftpId: string, path: string, content: string) =>
@@ -71,7 +73,6 @@ export const remoteApi = {
     remotePath: string,
     overwrite = false,
     accelerated = false,
-    resume = false,
   ) =>
     call<TransferInfo>(
       "transfer_upload",
@@ -82,12 +83,11 @@ export const remoteApi = {
           remotePath,
           overwrite,
           accelerated,
-          resume,
         },
       },
       { timeoutMs: 0 },
     ),
-  download: (sftpId: string, remotePath: string, localPath: string, overwrite = false, resume = false) =>
+  download: (sftpId: string, remotePath: string, localPath: string, overwrite = false) =>
     call<TransferInfo>(
       "transfer_download",
       {
@@ -95,7 +95,6 @@ export const remoteApi = {
         remotePath,
         localPath,
         overwrite,
-        resume,
       },
       { timeoutMs: 0 },
     ),
@@ -103,7 +102,8 @@ export const remoteApi = {
   pauseTransfer: (transferId: string) => call<TransferInfo>("transfer_pause", { transferId }),
   resumeTransfer: (transferId: string) => call<TransferInfo>("transfer_resume", { transferId }),
   removeTransfer: (transferId: string) => call<TransferHistorySnapshot>("transfer_remove", { transferId }),
-  retryTransfer: (transferId: string) => call<TransferInfo>("transfer_retry", { transferId }),
+  retryTransfer: (transferId: string, sftpId: string, overwriteConfirmed = false) =>
+    call<TransferInfo>("transfer_retry", { transferId, sftpId, overwriteConfirmed }, { timeoutMs: 0 }),
   transferHistorySnapshot: () => call<TransferHistorySnapshot>("transfer_history_snapshot", undefined, { retries: 1 }),
   clearFinishedTransferHistory: () => call<TransferHistorySnapshot>("transfer_history_clear_finished"),
   startTelemetry: (connectionId: string, sessionId: string, intervalMs = 5000) =>

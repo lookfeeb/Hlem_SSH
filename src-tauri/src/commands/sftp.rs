@@ -16,7 +16,6 @@ pub struct TransferUploadInput {
     pub remote_path: String,
     pub overwrite: bool,
     pub accelerated: Option<bool>,
-    pub resume: Option<bool>,
 }
 
 #[tauri::command]
@@ -108,9 +107,13 @@ pub async fn sftp_rename(
     sftp_id: String,
     from: String,
     to: String,
+    overwrite: Option<bool>,
 ) -> AppResult<()> {
     ensure_vault_unlocked(&state)?;
-    state.remote.sftp_rename(&app, &sftp_id, from, to).await
+    state
+        .remote
+        .sftp_move_or_copy(&app, &sftp_id, from, to, false, overwrite.unwrap_or(false))
+        .await
 }
 
 #[tauri::command]
@@ -120,9 +123,13 @@ pub async fn sftp_copy(
     sftp_id: String,
     from: String,
     to: String,
+    overwrite: Option<bool>,
 ) -> AppResult<()> {
     ensure_vault_unlocked(&state)?;
-    state.remote.sftp_copy(&app, &sftp_id, from, to).await
+    state
+        .remote
+        .sftp_move_or_copy(&app, &sftp_id, from, to, true, overwrite.unwrap_or(false))
+        .await
 }
 
 #[tauri::command]
@@ -177,7 +184,6 @@ pub async fn transfer_upload(
                 remote_path: input.remote_path,
                 overwrite: input.overwrite,
                 accelerated: input.accelerated.unwrap_or(false),
-                resume: input.resume.unwrap_or(false),
             },
         )
         .await
@@ -191,19 +197,11 @@ pub async fn transfer_download(
     remote_path: String,
     local_path: String,
     overwrite: bool,
-    resume: Option<bool>,
 ) -> AppResult<TransferInfo> {
     ensure_vault_unlocked(&state)?;
     state
         .remote
-        .transfer_download(
-            &app,
-            sftp_id,
-            remote_path,
-            local_path,
-            overwrite,
-            resume.unwrap_or(false),
-        )
+        .transfer_download(&app, sftp_id, remote_path, local_path, overwrite)
         .await
 }
 
@@ -252,9 +250,19 @@ pub async fn transfer_retry(
     app: AppHandle,
     state: State<'_, AppState>,
     transfer_id: String,
+    sftp_id: Option<String>,
+    overwrite_confirmed: Option<bool>,
 ) -> AppResult<TransferInfo> {
     ensure_vault_unlocked(&state)?;
-    state.remote.transfer_retry(&app, &transfer_id).await
+    state
+        .remote
+        .transfer_retry(
+            &app,
+            &transfer_id,
+            sftp_id,
+            overwrite_confirmed.unwrap_or(false),
+        )
+        .await
 }
 
 #[tauri::command]

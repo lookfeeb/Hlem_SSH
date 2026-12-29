@@ -18,18 +18,16 @@ struct PersistedTransferHistorySnapshot {
 struct PersistedTransferRecord {
     #[serde(flatten)]
     info: TransferInfo,
-    #[serde(default = "default_true")]
+    #[serde(default)]
     overwrite: bool,
     #[serde(default)]
     accelerated: bool,
     #[serde(default)]
     staging_path: String,
+    #[serde(default)]
+    confirmed_prefix: u64,
     #[serde(default = "default_worker_parts")]
     worker_parts: u64,
-}
-
-fn default_true() -> bool {
-    true
 }
 
 fn default_worker_parts() -> u64 {
@@ -79,17 +77,35 @@ impl RemoteRuntime {
     }
 
     pub(super) async fn persist_transfer_history(&self) -> AppResult<TransferHistorySnapshot> {
-        let _guard = self.transfer_history_write_lock.lock().await;
+        let mut written = self.transfer_history_written.lock().await;
+        self.write_transfer_history(&mut written).await
+    }
+
+    async fn write_transfer_history(
+        &self,
+        written: &mut u64,
+    ) -> AppResult<TransferHistorySnapshot> {
+        // Only requests made before reading this snapshot are covered by the write.
+        let requested = self.transfer_history_requested.load(Ordering::Acquire);
         let (snapshot, persisted) = self.transfer_history_views_from_memory().await;
         if let Some(path) = self.transfer_history_path.read().await.clone() {
             let bytes = serde_json::to_vec_pretty(&persisted)?;
             write_atomic_async(&path, &bytes).await?;
         }
+        *written = requested;
         Ok(snapshot)
     }
 
     pub(super) async fn persist_transfer_history_best_effort(&self, context: &str) {
-        if let Err(error) = self.persist_transfer_history().await {
+        let request = self
+            .transfer_history_requested
+            .fetch_add(1, Ordering::AcqRel)
+            + 1;
+        let mut written = self.transfer_history_written.lock().await;
+        if *written >= request {
+            return;
+        }
+        if let Err(error) = self.write_transfer_history(&mut written).await {
             eprintln!("[helm] failed to persist transfer history after {context}: {error}");
         }
     }
@@ -131,6 +147,11 @@ impl RemoteRuntime {
         }
         let mut transfers = self.transfers.write().await;
         for persisted in snapshot.transfers {
+            // An interrupted worker may have preallocated or written out-of-order ranges.
+            let confirmed_prefix = match persisted.info.status {
+                TaskStatus::Failed | TaskStatus::Canceled => persisted.confirmed_prefix,
+                _ => 0,
+            };
             let info = normalize_loaded_transfer(persisted.info);
             let request = request_from_transfer(&info, persisted.overwrite, persisted.accelerated);
             transfers
@@ -139,12 +160,14 @@ impl RemoteRuntime {
                     info,
                     request,
                     staging_path: persisted.staging_path,
+                    confirmed_prefix,
                     worker_parts: persisted.worker_parts.max(1),
                     cleanup_sftp: None,
                     cancel: Arc::new(AtomicBool::new(false)),
                     paused: Arc::new(AtomicBool::new(false)),
                     control_notify: Arc::new(Notify::new()),
                     started: false,
+                    committing: false,
                     handle: None,
                 });
         }
@@ -198,6 +221,7 @@ impl RemoteRuntime {
                 overwrite: record.request.overwrite,
                 accelerated: record.request.accelerated,
                 staging_path: record.staging_path.clone(),
+                confirmed_prefix: record.confirmed_prefix,
                 worker_parts: record.worker_parts.max(1),
             })
             .collect::<Vec<_>>();
@@ -262,7 +286,7 @@ fn request_from_transfer(
         remote_path: info.remote_path.clone(),
         overwrite,
         accelerated,
-        resume: false,
+        resume_bytes: 0,
     }
 }
 
@@ -300,6 +324,41 @@ mod tests {
         }
     }
 
+    fn test_record(info: TransferInfo) -> TransferRecord {
+        TransferRecord {
+            request: request_from_transfer(&info, true, false),
+            info,
+            staging_path: String::new(),
+            confirmed_prefix: 0,
+            worker_parts: 1,
+            cleanup_sftp: None,
+            cancel: Arc::new(AtomicBool::new(false)),
+            paused: Arc::new(AtomicBool::new(false)),
+            control_notify: Arc::new(Notify::new()),
+            started: false,
+            committing: false,
+            handle: None,
+        }
+    }
+
+    #[test]
+    fn cancel_and_commit_are_mutually_exclusive() {
+        use crate::remote::runtime_transfer::accepts_transfer_activity;
+        let mut canceled = test_record(transfer(1, TaskStatus::Running));
+        canceled.request_cancel("取消").unwrap();
+        assert!(canceled.try_begin_commit().is_err());
+        assert!(!accepts_transfer_activity(&canceled.info.status));
+
+        let mut committing = test_record(transfer(2, TaskStatus::Paused));
+        assert!(!committing.try_begin_commit().unwrap());
+        committing.info.status = TaskStatus::Running;
+        assert!(committing.try_begin_commit().unwrap());
+        assert!(committing.request_cancel("取消").is_err());
+        assert!(!committing.cancel.load(Ordering::Relaxed));
+        assert_eq!(committing.info.status, TaskStatus::Running);
+        assert!(accepts_transfer_activity(&committing.info.status));
+    }
+
     #[test]
     fn normalize_loaded_transfer_cancels_active_records() {
         let info = normalize_loaded_transfer(transfer(1, TaskStatus::Running));
@@ -315,26 +374,45 @@ mod tests {
             let mut records = runtime.transfers.write().await;
             for id in 0..105 {
                 let info = transfer(id, TaskStatus::Completed);
-                records.insert(
-                    info.transfer_id.clone(),
-                    TransferRecord {
-                        request: request_from_transfer(&info, true, false),
-                        info,
-                        staging_path: String::new(),
-                        worker_parts: 1,
-                        cleanup_sftp: None,
-                        cancel: Arc::new(AtomicBool::new(false)),
-                        paused: Arc::new(AtomicBool::new(false)),
-                        control_notify: Arc::new(Notify::new()),
-                        started: false,
-                        handle: None,
-                    },
-                );
+                records.insert(info.transfer_id.clone(), test_record(info));
             }
         }
         let snapshot = runtime.transfer_history_snapshot_from_memory().await;
         assert_eq!(snapshot.transfers.len(), 100);
         assert_eq!(snapshot.transfers[0].transfer_id, "transfer-104");
+    }
+
+    #[tokio::test]
+    async fn queued_history_requests_share_only_successful_writes() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("history.json");
+        let runtime = RemoteRuntime::with_transfer_history_path(path.clone());
+        let guard = runtime.transfer_history_written.lock().await;
+        let first = runtime.persist_transfer_history_best_effort("first");
+        let second = runtime.persist_transfer_history_best_effort("second");
+        tokio::pin!(first, second);
+        assert!(futures_util::poll!(&mut first).is_pending());
+        runtime.transfers.write().await.insert(
+            "transfer-1".into(),
+            test_record(transfer(1, TaskStatus::Completed)),
+        );
+        assert!(futures_util::poll!(&mut second).is_pending());
+        drop(guard);
+        first.await;
+        let saved = fs::read(&path).unwrap();
+        let data: PersistedTransferHistorySnapshot = serde_json::from_slice(&saved).unwrap();
+        assert_eq!(data.transfers.len(), 1);
+        fs::remove_file(&path).unwrap();
+        second.await;
+        assert_eq!(*runtime.transfer_history_written.lock().await, 2);
+        assert!(!path.exists());
+        fs::create_dir(&path).unwrap();
+        runtime.persist_transfer_history_best_effort("failed").await;
+        assert_eq!(*runtime.transfer_history_written.lock().await, 2);
+        fs::remove_dir(&path).unwrap();
+        runtime.persist_transfer_history_best_effort("retry").await;
+        assert_eq!(*runtime.transfer_history_written.lock().await, 4);
+        assert!(path.is_file());
     }
 
     #[tokio::test]
@@ -349,21 +427,7 @@ mod tests {
             let mut records = runtime.transfers.write().await;
             for id in 0..20 {
                 let info = transfer(id, TaskStatus::Completed);
-                records.insert(
-                    info.transfer_id.clone(),
-                    TransferRecord {
-                        request: request_from_transfer(&info, true, false),
-                        info,
-                        staging_path: String::new(),
-                        worker_parts: 1,
-                        cleanup_sftp: None,
-                        cancel: Arc::new(AtomicBool::new(false)),
-                        paused: Arc::new(AtomicBool::new(false)),
-                        control_notify: Arc::new(Notify::new()),
-                        started: false,
-                        handle: None,
-                    },
-                );
+                records.insert(info.transfer_id.clone(), test_record(info));
             }
         }
 
@@ -399,12 +463,14 @@ mod tests {
                 request: request_from_transfer(&info, false, true),
                 info,
                 staging_path: "/tmp/.helm-resume.part".to_string(),
+                confirmed_prefix: 27,
                 worker_parts: 4,
                 cleanup_sftp: None,
                 cancel: Arc::new(AtomicBool::new(false)),
                 paused: Arc::new(AtomicBool::new(false)),
                 control_notify: Arc::new(Notify::new()),
                 started: false,
+                committing: false,
                 handle: None,
             },
         );
@@ -419,6 +485,7 @@ mod tests {
         assert!(record.request.accelerated);
         assert_eq!(record.staging_path, "/tmp/.helm-resume.part");
         assert_eq!(record.worker_parts, 4);
+        assert_eq!(record.confirmed_prefix, 27);
     }
 
     #[tokio::test]
@@ -439,10 +506,35 @@ mod tests {
         let records = runtime.transfers.read().await;
         let record = records.get("transfer-1").unwrap();
 
-        assert!(record.request.overwrite);
+        assert!(!record.request.overwrite);
+        assert_eq!(record.confirmed_prefix, 0);
         assert!(!record.request.accelerated);
         assert!(record.staging_path.is_empty());
         assert_eq!(record.worker_parts, 1);
+    }
+
+    #[tokio::test]
+    async fn interrupted_parallel_transfer_never_trusts_persisted_size_or_progress() {
+        let dir = tempdir().unwrap();
+        let path = dir.path().join("transfer-history.json");
+        let mut info = transfer(1, TaskStatus::Running);
+        info.bytes_done = info.bytes_total;
+        let mut record = serde_json::to_value(info).unwrap();
+        record["workerParts"] = serde_json::json!(4);
+        record["confirmedPrefix"] = serde_json::json!(100);
+        record["stagingPath"] = serde_json::json!("preallocated.part");
+        let snapshot = serde_json::json!({
+            "version": TRANSFER_HISTORY_VERSION, "savedAt": now(), "transfers": [record]
+        });
+        tokio::fs::write(&path, serde_json::to_vec(&snapshot).unwrap())
+            .await
+            .unwrap();
+        let runtime = RemoteRuntime::with_transfer_history_path(path);
+        runtime.load_transfer_history().await.unwrap();
+        let records = runtime.transfers.read().await;
+        let restored = records.get("transfer-1").unwrap();
+        assert_eq!(restored.info.status, TaskStatus::Canceled);
+        assert_eq!(restored.confirmed_prefix, 0);
     }
 
     #[tokio::test]

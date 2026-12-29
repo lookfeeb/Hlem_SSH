@@ -11,12 +11,11 @@ import { Button, Input, InputNumber, Modal, Tooltip, message } from "antd";
 import type { MouseEvent } from "react";
 import { useEffect, useRef, useState } from "react";
 import type { AppSettings, ConfigSnapshot } from "../../types";
-import { appApi, type ApiServerInfo, type ApiLogEntry } from "../../api/appApi";
+import { appApi, type ApiServerInfo } from "../../api/appApi";
 import { appEvents } from "../../api/appEvents";
 import { getAppThemeMode } from "../../app/themeMode";
 import { vaultApi } from "../../api/vaultApi";
 import { getErrorMessage } from "../../lib/configMapping";
-import { mergeApiLogEntries } from "../../lib/apiLogEntries";
 import { useMountedRef } from "../../lib/reactLifecycle";
 
 interface AiApiPanelProps {
@@ -35,7 +34,6 @@ export function AiApiPanel({ open, onClose, initialValue, onApiServerChange, onS
   const settingsMutationVersionRef = useRef(0);
   const statusQueryVersionRef = useRef(0);
   const serviceOperationVersionRef = useRef(0);
-  const [aiApiLogs, setAiApiLogs] = useState<ApiLogEntry[]>([]);
   useEffect(() => {
     if (!open) return;
     settingsMutationVersionRef.current += 1;
@@ -52,22 +50,7 @@ export function AiApiPanel({ open, onClose, initialValue, onApiServerChange, onS
   useEffect(() => {
     if (!open) return;
     let mounted = true;
-    let unlisten: (() => void) | null = null;
     let unlistenStatus: (() => void) | null = null;
-    void appEvents.onApiLog((entry) => {
-      if (!mounted) return;
-      setAiApiLogs((current) => mergeApiLogEntries(current, [entry]));
-    }).then((u) => {
-      if (!mounted) { u(); return; }
-      unlisten = u;
-      void appApi.apiServerLogs().then((items) => {
-        if (mounted) setAiApiLogs((current) => mergeApiLogEntries(current, items));
-      }).catch((error) => {
-        console.warn("[helm] failed to load api logs:", getErrorMessage(error));
-      });
-    }).catch((error) => {
-      console.warn("[helm] failed to subscribe api logs:", getErrorMessage(error));
-    });
     void appEvents.onApiStatus((info) => {
       if (!mounted) return;
       statusQueryVersionRef.current += 1;
@@ -83,7 +66,6 @@ export function AiApiPanel({ open, onClose, initialValue, onApiServerChange, onS
     });
     return () => {
       mounted = false;
-      if (unlisten) unlisten();
       if (unlistenStatus) unlistenStatus();
     };
   }, [open]);
@@ -259,11 +241,9 @@ export function AiApiPanel({ open, onClose, initialValue, onApiServerChange, onS
             </div>
           </div>
           <div className="aiApiServiceActions">
-            {aiApiLogs.length > 0 && (
-              <Button className="aiApiLogsButton is-logs" icon={<FundProjectionScreenOutlined />} onClick={() => void openLogWindow()}>
-                操作日志
-              </Button>
-            )}
+            <Button className="aiApiLogsButton is-logs" icon={<FundProjectionScreenOutlined />} onClick={() => void openLogWindow()}>
+              操作日志
+            </Button>
             <Tooltip title={aiApiStatusTooltip()}>
               <Button
                 className={`aiApiServiceToggle ${running || starting ? "is-stop" : "is-start"}`}

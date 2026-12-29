@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { getErrorMessage } from "../lib/configMapping";
-import { getBaseName as getRemoteBaseName, getParentPath as getRemoteParentPath } from "../lib/path";
+import { normalizePath, getBaseName as getRemoteBaseName, getParentPath as getRemoteParentPath } from "../lib/path";
 import {
   applyFileSaveResult,
   beginFileSaveRetry,
@@ -11,21 +11,31 @@ import type { FileSaveRecord } from "../types";
 
 type UseFileSaveRecordsOptions = {
   writeRemoteTextRaw: (path: string, content: string, sessionId?: string) => Promise<void>;
+  sessionConfigId: (id: string) => string;
   onSaveFailed: () => void;
 };
 
-export function useFileSaveRecords({ writeRemoteTextRaw, onSaveFailed }: UseFileSaveRecordsOptions) {
+export function useFileSaveRecords({ writeRemoteTextRaw, sessionConfigId, onSaveFailed }: UseFileSaveRecordsOptions) {
   const [fileSaveRecords, setFileSaveRecords] = useState<FileSaveRecord[]>([]);
   const fileSaveRecordsRef = useRef<FileSaveRecord[]>([]);
 
   function setRecords(action: React.SetStateAction<FileSaveRecord[]>) {
-    return commitRefState(fileSaveRecordsRef, setFileSaveRecords, action);
+    return commitRefState(fileSaveRecordsRef, setFileSaveRecords, (current) => {
+      const next = typeof action === "function" ? action(current) : action;
+      // Never evict an in-flight write that guards the same file in another tab.
+      return next.filter((item, index) => index < 30 || item.status === "saving");
+    });
   }
 
   async function writeRemoteText(path: string, content: string, sessionId?: string) {
+    const targetKey = JSON.stringify([sessionConfigId(sessionId ?? ""), normalizePath(path)]);
+    if (fileSaveRecordsRef.current.some((item) => item.targetKey === targetKey && item.status === "saving")) {
+      throw new Error("该文件正在保存，请稍后再试");
+    }
     const recordId = crypto.randomUUID();
     upsertFileSaveRecord({
       id: recordId,
+      targetKey,
       attempt: 1,
       sessionId: sessionId ?? null,
       path,
@@ -73,7 +83,14 @@ export function useFileSaveRecords({ writeRemoteTextRaw, onSaveFailed }: UseFile
   }
 
   function upsertFileSaveRecord(record: FileSaveRecord) {
-    setRecords((current) => [record, ...current.filter((item) => item.id !== record.id)].slice(0, 30));
+    setRecords((current) => {
+      const previous = current.map((item) =>
+        item.targetKey === record.targetKey && item.status === "failed" && !item.superseded
+          ? { ...item, superseded: true, content: "" }
+          : item,
+      );
+      return [record, ...previous];
+    });
   }
 
   function applySaveResult(recordId: string, attempt: number, patch: Partial<FileSaveRecord>) {

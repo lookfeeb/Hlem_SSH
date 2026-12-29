@@ -2,13 +2,12 @@ import "../styles/modals/modal-logs.css";
 import { CheckOutlined, CopyOutlined, FilterOutlined, MoonOutlined, ReloadOutlined, RightOutlined, SearchOutlined, SunOutlined } from "@ant-design/icons";
 import { Alert, Button, ConfigProvider, Empty, Input, Pagination, Popover, Select, Spin, Tooltip } from "antd";
 import zhCN from "antd/locale/zh_CN";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { appApi, type ApiLogEntry } from "../api/appApi";
-import { appEvents } from "../api/appEvents";
+import { useMemo, useState } from "react";
+import type { ApiLogEntry } from "../api/appApi";
+import { useApiLogs } from "../app/useApiLogs";
 import { buildAppTheme, useAppTheme } from "../app/appTheme";
 import { writeClipboardText } from "../lib/clipboard";
-import { getErrorMessage } from "../lib/configMapping";
-import { apiLogEntryKey, filterApiLogEntries, mergeApiLogEntries, type ApiLogStatusFilter } from "../lib/apiLogEntries";
+import { apiLogEntryKey, filterApiLogEntries, type ApiLogStatusFilter } from "../lib/apiLogEntries";
 import { formatBeijingMonthDayTime } from "../lib/format";
 import { useMountedRef, useTimeoutRegistry } from "../lib/reactLifecycle";
 import { ApiLogDetailModal, ApiLogStatus, ApiLogTypeBadge, formatApiLogDetail } from "./logs/ApiLogDetailModal";
@@ -18,10 +17,7 @@ const PAGE_SIZE = 10;
 export function LogWindowApp() {
   const { mode: themeMode, isDark, toggleMode } = useAppTheme();
   const antdTheme = useMemo(() => buildAppTheme(themeMode), [themeMode]);
-  const [logs, setLogs] = useState<ApiLogEntry[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [live, setLive] = useState(false);
+  const { logs, loading, error, live, loadLogs } = useApiLogs();
   const [copied, setCopied] = useState(false);
   const [copyError, setCopyError] = useState(false);
   const [selectedLog, setSelectedLog] = useState<ApiLogEntry | null>(null);
@@ -30,52 +26,7 @@ export function LogWindowApp() {
   const [action, setAction] = useState("");
   const [page, setPage] = useState(1);
   const mountedRef = useMountedRef();
-  const loadingRef = useRef(false);
   const setSafeTimeout = useTimeoutRegistry();
-
-  const loadLogs = useCallback(async () => {
-    if (loadingRef.current) return;
-    loadingRef.current = true;
-    setLoading(true);
-    try {
-      const items = await appApi.apiServerLogs();
-      if (mountedRef.current) {
-        setLogs((current) => mergeApiLogEntries(current, items));
-        setError(null);
-      }
-    } catch (failure) {
-      if (mountedRef.current) setError(getErrorMessage(failure));
-    } finally {
-      loadingRef.current = false;
-      if (mountedRef.current) setLoading(false);
-    }
-  }, [mountedRef]);
-
-  useEffect(() => {
-    let mounted = true;
-    let unlisten: (() => void) | null = null;
-    let pollingTimer: number | null = null;
-    void appEvents.onApiLog((entry) => {
-      if (mounted) setLogs((current) => mergeApiLogEntries(current, [entry]));
-    }).then((unsubscribe) => {
-      if (!mounted) { unsubscribe(); return; }
-      unlisten = unsubscribe;
-      setLive(true);
-      // Merge after subscribing so events arriving during the snapshot are preserved.
-      void loadLogs();
-    }).catch((failure) => {
-      console.warn("[helm] failed to subscribe api logs:", getErrorMessage(failure));
-      if (mounted) {
-        void loadLogs();
-        pollingTimer = window.setInterval(() => void loadLogs(), 3000);
-      }
-    });
-    return () => {
-      mounted = false;
-      unlisten?.();
-      if (pollingTimer !== null) clearInterval(pollingTimer);
-    };
-  }, [loadLogs]);
 
   const actions = useMemo(() => [...new Set(logs.map((log) => log.action))].sort(), [logs]);
   const filtered = useMemo(() => filterApiLogEntries(logs, query, status, action).reverse(), [logs, query, status, action]);

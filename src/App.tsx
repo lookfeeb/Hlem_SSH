@@ -84,7 +84,6 @@ function App() {
     setPersistedTransfers,
     resetTransferHistory,
     refreshTransferHistory,
-    applyTransferHistorySnapshot,
     clearFinishedTransferHistory,
   } = useTransferHistory();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -223,7 +222,6 @@ function App() {
     sessionsRef,
     transfersRef,
     setPersistedTransfers,
-    applyTransferHistorySnapshot,
     activeSessionId,
     appendTerminal: (sessionId, kind, content) => appendTerminal(sessionId, kind, content),
   });
@@ -341,6 +339,10 @@ function App() {
     clearFileSaveRecords,
   } = useFileSaveRecords({
     writeRemoteTextRaw,
+    sessionConfigId: (id) => {
+      const session = sessionsRef.current.find((item) => item.id === id);
+      return session ? remoteSessionConfigId(session) : id;
+    },
     onSaveFailed: () => setTransferCenterOpen(true),
   });
   const {
@@ -473,7 +475,7 @@ function App() {
       }).catch((error) => {
         if (!disposed) console.warn("[helm] failed to list runtime connections:", getErrorMessage(error));
       });
-      // 传输事件监听就绪后再补查，查询期间若又有事件，hook 会自动重试到稳定版本。
+      // 先订阅传输事件，再合并查询期间收到的实时进度和历史快照。
       void refreshTransferHistory().catch((error) => {
         console.warn("[helm] failed to load transfer history:", getErrorMessage(error));
       });

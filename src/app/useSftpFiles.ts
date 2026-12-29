@@ -1,9 +1,9 @@
-import { Modal } from "antd";
+import { confirmOverwrite } from "./confirmOverwrite";
 import { useRef, type MutableRefObject } from "react";
 import { appApi } from "../api/appApi";
 import { remoteApi } from "../api/remoteApi";
 import type { FileOperation } from "../components/FileManager";
-import { defaultRemoteHomePath, getErrorMessage } from "../lib/configMapping";
+import { defaultRemoteHomePath, getErrorCode, getErrorMessage } from "../lib/configMapping";
 import { getParentPath as getRemoteParentPath, joinPath as joinRemotePath, normalizePath as normalizeRemotePath } from "../lib/path";
 import { useMountedRef } from "../lib/reactLifecycle";
 import {
@@ -28,8 +28,6 @@ type OpenSftpResult = {
   filesPath: string | null;
   error: unknown;
 };
-
-type RefreshFilesResult = "applied" | "failed" | "stale";
 
 type UseSftpFilesOptions = {
   activeSession: RemoteSession | undefined;
@@ -154,13 +152,13 @@ export function useSftpFiles({
               }
             : item,
         );
-        if (sftpResult.error) {
-          console.warn("[helm] sftp connected but initial directory could not be listed:", getErrorMessage(sftpResult.error));
-        }
+        notifyEditorSessionReconnected(sessionId);
         if (!initialFilesMatchTarget && latestPath !== requestedPath) {
           await refreshFiles(sftp.sftpId, targetPath, sessionId);
+        } else if (sftpResult.error) {
+          // 保留已打开的 SFTP 通道，手动刷新仍需收到真实的读取错误。
+          throw sftpResult.error;
         }
-        notifyEditorSessionReconnected(sessionId);
       } finally {
         if (mountedRef.current) setSessionFilesLoading(sessionId, false);
       }
@@ -176,21 +174,21 @@ export function useSftpFiles({
   async function changePath(sessionId: string, path: string) {
     const session = resolveSession(sessionId);
     if (!session) return;
-    const previousPath = normalizeRemotePath(session.currentPath);
-    const previousFilesPath = session.filesPath;
     const nextPath = normalizeRemotePath(path);
-    updateSession(session.id, (item) => ({ ...item, currentPath: nextPath, filesPath: null }));
+    // 多次导航重叠时，filesPath 始终指向上次成功读取的目录。
+    updateSession(session.id, (item) => ({ ...item, currentPath: nextPath }));
     if (!session.sftpId) return;
     setSessionFilesLoading(session.id, true);
     try {
-      const result = await refreshFiles(session.sftpId, nextPath, session.id);
-      if (result === "failed" && mountedRef.current) {
-        updateSession(session.id, (item) =>
-          item.sftpId === session.sftpId && normalizeRemotePath(item.currentPath) === nextPath
-            ? { ...item, currentPath: previousPath, filesPath: previousFilesPath }
-            : item,
-        );
-      }
+      await refreshFiles(session.sftpId, nextPath, session.id);
+    } catch {
+      // refreshFiles 已记录错误并忽略过期响应。
+      if (!mountedRef.current) return;
+      updateSession(session.id, (item) =>
+        item.sftpId === session.sftpId && normalizeRemotePath(item.currentPath) === nextPath && item.filesPath
+          ? { ...item, currentPath: item.filesPath }
+          : item,
+      );
     } finally {
       if (mountedRef.current) setSessionFilesLoading(session.id, false);
     }
@@ -226,38 +224,24 @@ export function useSftpFiles({
         affectedDirectories = [getRemoteParentPath(operation.path)];
         break;
       case "rename":
-        await remoteApi.rename(sftpId, operation.sourcePath, operation.targetPath);
-        affectedDirectories = [
-          getRemoteParentPath(operation.sourcePath),
-          getRemoteParentPath(operation.targetPath),
-        ];
-        break;
-      case "copy": {
-        const resolvedTarget = await remoteApi.resolveTarget(
-          sftpId,
-          remoteSessionPath(session),
-          operation.sourcePath,
-          operation.targetPath,
-        );
-        await remoteApi.copy(sftpId, operation.sourcePath, resolvedTarget);
-        affectedDirectories = [
-          getRemoteParentPath(operation.sourcePath),
-          getRemoteParentPath(resolvedTarget),
-        ];
-        break;
-      }
+      case "copy":
       case "move": {
-        const resolvedTarget = await remoteApi.resolveTarget(
-          sftpId,
-          remoteSessionPath(session),
-          operation.sourcePath,
-          operation.targetPath,
-        );
-        await remoteApi.rename(sftpId, operation.sourcePath, resolvedTarget);
-        affectedDirectories = [
-          getRemoteParentPath(operation.sourcePath),
-          getRemoteParentPath(resolvedTarget),
-        ];
+        const target = operation.kind === "rename"
+          ? operation.targetPath
+          : await remoteApi.resolveTarget(sftpId, remoteSessionPath(session), operation.sourcePath, operation.targetPath);
+        const execute = operation.kind === "copy" ? remoteApi.copy : remoteApi.rename;
+        const current = () => mountedRef.current && isSessionSftpCurrent(session.id, sftpId);
+        if (!current()) return [];
+        try {
+          await execute(sftpId, operation.sourcePath, target, false);
+        } catch (error) {
+          if (getErrorCode(error) !== "transferNeedsOverwrite") throw error;
+          if (!current()) return [];
+          const warning = operation.kind === "copy" ? "若为目录，将合并目录并覆盖其中的同名文件。" : "";
+          if (!(await confirmOverwrite(`目标已存在：${target}。${warning}确定覆盖吗？`)) || !current()) return [];
+          await execute(sftpId, operation.sourcePath, target, true);
+        }
+        affectedDirectories = [getRemoteParentPath(operation.sourcePath), getRemoteParentPath(target)];
         break;
       }
       case "delete":
@@ -288,16 +272,13 @@ export function useSftpFiles({
     const fileEntries = expanded.filter((entry) => entry.entryType === "file");
     const directoryEntries = expanded.filter((entry) => entry.entryType === "directory");
     const remoteTargets = fileEntries.map((entry) => joinRemotePath(targetDirectory, remoteRelativePath(entry.relativePath)));
-    const existingRemoteTargets = (await runUploadQueue(
-      remoteTargets,
-      uploadConcurrency(remoteTargets.length),
-      async (path) => {
-        if (!isSessionSftpCurrent(session.id, sftpId)) throw new Error("当前 SFTP 会话已变化，请重试");
-        return (await remoteApi.pathExists(sftpId, path)) ? path : null;
-      },
-    )).filter((path): path is string => Boolean(path));
-    if (existingRemoteTargets.length > 0 && !(await confirmOverwrite(`将覆盖 ${existingRemoteTargets.length} 个远端文件，是否继续？`))) return false;
-    if (!isSessionSftpCurrent(session.id, sftpId)) throw new Error("当前 SFTP 会话已变化，请重试");
+    const uniqueTargets = new Set<string>();
+    for (const target of remoteTargets) {
+      if (uniqueTargets.has(target)) {
+        throw new Error(`多个文件将上传到同一路径 ${target}，请改名或分批上传`);
+      }
+      uniqueTargets.add(target);
+    }
     const dirsToCreate = new Set<string>();
     for (const entry of directoryEntries) {
       const parts = remoteRelativePath(entry.relativePath).split("/");
@@ -311,14 +292,25 @@ export function useSftpFiles({
         dirsToCreate.add(joinRemotePath(targetDirectory, parts.slice(0, depth).join("/")));
       }
     }
+    for (const dir of dirsToCreate) {
+      if (uniqueTargets.has(dir)) {
+        throw new Error(`上传的文件与目录同名 ${dir}，请改名或分批上传`);
+      }
+    }
+    const existingRemoteTargets = (await runUploadQueue(
+      remoteTargets,
+      uploadConcurrency(remoteTargets.length),
+      async (path) => {
+        if (!isSessionSftpCurrent(session.id, sftpId)) throw new Error("当前 SFTP 会话已变化，请重试");
+        return (await remoteApi.pathExists(sftpId, path)) ? path : null;
+      },
+    )).filter((path): path is string => Boolean(path));
+    if (existingRemoteTargets.length > 0 && !(await confirmOverwrite(`将覆盖 ${existingRemoteTargets.length} 个远端文件，是否继续？`))) return false;
+    if (!isSessionSftpCurrent(session.id, sftpId)) throw new Error("当前 SFTP 会话已变化，请重试");
     const sortedDirs = [...dirsToCreate].sort((a, b) => a.split("/").length - b.split("/").length);
     for (const dir of sortedDirs) {
       if (!isSessionSftpCurrent(session.id, sftpId)) throw new Error("当前 SFTP 会话已变化，请重试");
       await remoteApi.mkdir(sftpId, dir);
-    }
-    const targetCounts = new Map<string, number>();
-    for (const remotePath of remoteTargets) {
-      targetCounts.set(remotePath, (targetCounts.get(remotePath) ?? 0) + 1);
     }
     const existingTargetSet = new Set(existingRemoteTargets);
     const failures: { relativePath: string; error: unknown }[] = [];
@@ -331,9 +323,8 @@ export function useSftpFiles({
         try {
           if (!isSessionSftpCurrent(session.id, sftpId)) throw new Error("当前 SFTP 会话已变化，请重试");
           const remotePath = joinRemotePath(targetDirectory, remoteRelativePath(entry.relativePath));
-          // 保留同一批次同名目标的既有覆盖语义；其余新目标使用后端原子无覆盖提交。
-          const overwrite = existingTargetSet.has(remotePath) || (targetCounts.get(remotePath) ?? 0) > 1;
-          const transfer = await remoteApi.upload(sftpId, entry.localPath, remotePath, overwrite, accelerated, false);
+          const overwrite = existingTargetSet.has(remotePath);
+          const transfer = await remoteApi.upload(sftpId, entry.localPath, remotePath, overwrite, accelerated);
           queuedCount += 1;
           if (mountedRef.current) upsertTransfer(transfer);
           if (mountedRef.current && queuedCount === 1) openTransferCenter();
@@ -419,28 +410,6 @@ export function useSftpFiles({
     return Boolean(current?.sftpId === sftpId);
   }
 
-  function confirmOverwrite(content: string) {
-    return new Promise<boolean>((resolve) => {
-      let settled = false;
-      const finish = (value: boolean) => {
-        if (settled) return;
-        settled = true;
-        resolve(value);
-      };
-      Modal.confirm({
-        title: "确认覆盖",
-        content,
-        okText: "覆盖",
-        cancelText: "取消",
-        onOk: () => finish(true),
-        onCancel: () => finish(false),
-        // 配置恢复、窗口销毁等路径会直接销毁静态弹窗，此时 Ant Design
-        // 不保证触发 onCancel。兜底完成 Promise，避免下载流程永久挂起。
-        afterClose: () => finish(false),
-      });
-    });
-  }
-
   function resolveSession(sessionId?: string) {
     return resolveSftpSessionTarget(sessionsRef.current, sessionId, activeSession);
   }
@@ -457,24 +426,23 @@ export function useSftpFiles({
     await remoteApi.writeText(session.sftpId, path, content);
   }
 
-  async function refreshFiles(sftpId: string, path: string, sessionId: string): Promise<RefreshFilesResult> {
+  async function refreshFiles(sftpId: string, path: string, sessionId: string): Promise<void> {
     const normalizedPath = normalizeRemotePath(path);
     const requestSeq = (refreshRequestSeqRef.current.get(sessionId) ?? 0) + 1;
     refreshRequestSeqRef.current.set(sessionId, requestSeq);
     try {
       const files = await listFiles(sftpId, normalizedPath, true);
-      if (!isCurrentFileRequest(sessionId, sftpId, normalizedPath, requestSeq)) return "stale";
+      if (!isCurrentFileRequest(sessionId, sftpId, normalizedPath, requestSeq)) return;
       updateSession(sessionId, (session) =>
         session.sftpId === sftpId && normalizeRemotePath(session.currentPath) === normalizedPath
           ? { ...session, filesPath: normalizedPath, files }
           : session,
       );
-      return "applied";
     } catch (error) {
-      if (!isCurrentFileRequest(sessionId, sftpId, normalizedPath, requestSeq)) return "stale";
+      if (!isCurrentFileRequest(sessionId, sftpId, normalizedPath, requestSeq)) return;
       const session = sessionsRef.current.find((item) => item.id === sessionId);
       appendTerminal(sessionId, "error", session ? formatSessionError(error, session) : getErrorMessage(error));
-      return "failed";
+      throw error;
     }
   }
 

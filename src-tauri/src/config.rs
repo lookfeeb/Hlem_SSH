@@ -237,6 +237,8 @@ pub struct BackupRecord {
     pub file_name: String,
     pub target_kind: String,
     pub target_path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub s3_endpoint_id: Option<String>,
     pub size: u64,
     pub status: String,
     pub error: Option<String>,
@@ -589,6 +591,7 @@ impl BackupRecord {
             file_name,
             target_kind: target_kind.to_string(),
             target_path,
+            s3_endpoint_id: None,
             size,
             status: "success".to_string(),
             error: None,
@@ -602,6 +605,7 @@ impl BackupRecord {
             file_name,
             target_kind: target_kind.to_string(),
             target_path,
+            s3_endpoint_id: None,
             size,
             status: "success".to_string(),
             error: None,
@@ -620,6 +624,7 @@ impl BackupRecord {
             file_name,
             target_kind: target_kind.to_string(),
             target_path,
+            s3_endpoint_id: None,
             size: 0,
             status: "failed".to_string(),
             error: Some(error),
@@ -651,11 +656,18 @@ pub fn validate_group_input(
     }
 
     if let Some(parent_id) = input.parent_id.as_deref() {
-        if Some(parent_id) == group_id {
-            return Err(AppError::InvalidInput("分组不能把自己设为上级".to_string()));
-        }
-        if !data.groups.iter().any(|group| group.id == parent_id) {
-            return Err(AppError::NotFound(format!("上级分组 {}", parent_id)));
+        let mut visited = std::collections::HashSet::new();
+        let mut ancestor = Some(parent_id);
+        while let Some(id) = ancestor {
+            if Some(id) == group_id || !visited.insert(id) {
+                return Err(AppError::InvalidInput("分组不能形成循环层级".to_string()));
+            }
+            let parent = data
+                .groups
+                .iter()
+                .find(|group| group.id == id)
+                .ok_or_else(|| AppError::NotFound(format!("上级分组 {id}")))?;
+            ancestor = parent.parent_id.as_deref();
         }
     }
 
