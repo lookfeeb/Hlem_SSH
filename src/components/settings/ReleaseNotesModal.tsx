@@ -2,6 +2,7 @@ import { CalendarOutlined, CloudDownloadOutlined, EyeInvisibleOutlined, FileText
 import { Button, Modal } from "antd";
 import type { ReactNode } from "react";
 import { formatBeijingDate } from "../../lib/format";
+import { canAutoInstallUpdate } from "../../lib/updateAssets";
 import type { UpdateInfo } from "../../types";
 
 interface ReleaseNotesModalProps {
@@ -50,7 +51,9 @@ export function ReleaseNotesModal({ open, onClose, updateInfo, updateDownloading
               <>
                 <Button className="releaseNotesCloseBtn" onClick={onClose}>稍后处理</Button>
                 <Button className="releaseNotesIgnoreBtn" icon={<EyeInvisibleOutlined />} onClick={() => { void onIgnoreUpdate(); onClose(); }}>忽略此版本</Button>
-                <Button className="aboutUpdateBtn releaseNotesDownloadBtn" type="primary" icon={<CloudDownloadOutlined />} loading={updateDownloading} disabled={!canDownloadUpdate} onClick={() => { void onDownloadUpdate(); onClose(); }}>下载更新</Button>
+                <Button className="aboutUpdateBtn releaseNotesDownloadBtn" type="primary" icon={<CloudDownloadOutlined />} loading={updateDownloading} disabled={!canDownloadUpdate} onClick={() => { void onDownloadUpdate(); onClose(); }}>
+                  {canAutoInstallUpdate(updateInfo) ? "更新并重启" : "下载更新"}
+                </Button>
               </>
             ) : <Button className="releaseNotesCloseBtn is-primary" type="primary" onClick={onClose}>完成</Button>}
           </div>

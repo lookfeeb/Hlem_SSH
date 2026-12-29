@@ -17,6 +17,7 @@ import {
 } from "@ant-design/icons";
 import { Button, Modal, Tooltip, Typography } from "antd";
 import { formatBytes } from "../../lib/format";
+import { canAutoInstallUpdate } from "../../lib/updateAssets";
 import type { AppInfo, UpdateInfo } from "../../types";
 
 interface AboutModalProps {
@@ -45,8 +46,9 @@ export function AboutModal({
 }: AboutModalProps) {
   const canDownloadUpdate = Boolean(updateInfo?.hasUpdate && updateInfo.asset);
   const canInstallUpdate = Boolean(downloadedUpdatePath);
-  const updateActionLoading = canInstallUpdate ? false : canDownloadUpdate ? updateDownloading : updateChecking;
-  const updateActionLabel = canInstallUpdate ? "立即安装" : canDownloadUpdate ? "下载更新" : "检查更新";
+  const updateActionLoading = updateDownloading || updateChecking;
+  const verified = canAutoInstallUpdate(updateInfo);
+  const updateActionLabel = canInstallUpdate ? "安装并重启" : canDownloadUpdate ? (verified ? "更新并重启" : "下载更新") : "检查更新";
   const updateActionIcon = canInstallUpdate ? <RocketOutlined /> : canDownloadUpdate ? <CloudDownloadOutlined /> : <SyncOutlined spin={updateChecking} />;
   const currentVersion = appInfo?.version ?? "0.0.0";
   const handleUpdateAction = () => {

@@ -4,7 +4,7 @@ import { appApi } from "../api/appApi";
 import { vaultApi } from "../api/vaultApi";
 import { getErrorMessage } from "../lib/configMapping";
 import { useMountedRef } from "../lib/reactLifecycle";
-import { normalizeUpdateVersion, updateAssetKey } from "../lib/updateAssets";
+import { canAutoInstallUpdate, normalizeUpdateVersion, updateAssetKey } from "../lib/updateAssets";
 import type { AppInfo, ConfigSnapshot, UpdateInfo } from "../types";
 
 type UseAppUpdaterOptions = {
@@ -37,6 +37,7 @@ export function useAppUpdater({
   const currentUpdateVersionRef = useRef<string | null>(null);
   const currentAssetKeyRef = useRef<string | null>(null);
   const downloadedAssetKeyRef = useRef<string | null>(null);
+  const updatingRef = useRef(false);
   const mountedRef = useMountedRef();
 
   useEffect(() => {
@@ -111,7 +112,8 @@ export function useAppUpdater({
 
   async function downloadUpdate(target = updateInfo) {
     const assetKey = updateAssetKey(target);
-    if (!target?.asset || !assetKey || assetKey !== currentAssetKeyRef.current) return;
+    if (updatingRef.current || !target?.asset || !assetKey || assetKey !== currentAssetKeyRef.current) return;
+    updatingRef.current = true;
     const requestVersion = ++downloadVersionRef.current;
     setUpdateDownloading(true);
     try {
@@ -123,6 +125,9 @@ export function useAppUpdater({
       ) return;
       downloadedAssetKeyRef.current = assetKey;
       setDownloadedUpdatePath(path);
+      if (canAutoInstallUpdate(target)) {
+        await startInstaller(path);
+      }
     } catch (error) {
       if (
         mountedRef.current
@@ -132,14 +137,27 @@ export function useAppUpdater({
         Modal.error({ title: "下载更新失败", content: getErrorMessage(error) });
       }
     } finally {
-      if (mountedRef.current && requestVersion === downloadVersionRef.current) setUpdateDownloading(false);
+      updatingRef.current = false;
+      if (mountedRef.current) setUpdateDownloading(false);
     }
   }
 
   async function installUpdate() {
-    if (!downloadedUpdatePath) return;
+    if (updatingRef.current || !downloadedUpdatePath || !downloadedAssetKeyRef.current
+      || downloadedAssetKeyRef.current !== currentAssetKeyRef.current) return;
+    updatingRef.current = true;
+    setUpdateDownloading(true);
     try {
-      await appApi.installUpdate(downloadedUpdatePath);
+      await startInstaller(downloadedUpdatePath);
+    } finally {
+      updatingRef.current = false;
+      if (mountedRef.current) setUpdateDownloading(false);
+    }
+  }
+
+  async function startInstaller(path: string) {
+    try {
+      await appApi.installUpdate(path);
     } catch (error) {
       if (mountedRef.current) {
         Modal.error({ title: "启动安装程序失败", content: getErrorMessage(error) });
@@ -174,7 +192,6 @@ export function useAppUpdater({
     currentAssetKeyRef.current = assetKey;
     if (assetChanged) {
       downloadVersionRef.current += 1;
-      setUpdateDownloading(false);
     }
     if (!assetKey || downloadedAssetKeyRef.current !== assetKey) {
       downloadedAssetKeyRef.current = null;

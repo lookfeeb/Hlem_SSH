@@ -759,15 +759,24 @@ try {{
       if (-not $previous.HasExited) {{ throw }}
     }} finally {{ $previous.Dispose() }}
   }}
-  $setup = Start-Process -FilePath $installer -ArgumentList '{installer_args}' -WindowStyle Hidden -PassThru
-  try {{
-    # Wait only for the installer, not the restarted application's process tree.
-    $setup.WaitForExit()
-    $setupCode = $setup.ExitCode
-  }} finally {{ $setup.Dispose() }}
-  exit $setupCode
+  # NSIS returns 2 on abort. A transient lock can outlive the main process.
+  for ($attempt = 1; $attempt -le 3; $attempt++) {{
+    $setup = Start-Process -FilePath $installer -ArgumentList '{installer_args}' -WindowStyle Hidden -PassThru
+    try {{
+      $setup.WaitForExit()
+      $setupCode = $setup.ExitCode
+    }} finally {{ $setup.Dispose() }}
+    if ($setupCode -eq 0) {{ exit 0 }}
+    if ($setupCode -ne 2 -or $attempt -eq 3) {{
+      throw ('Installer exit code ' + $setupCode + ', attempts: ' + $attempt)
+    }}
+    Start-Sleep -Seconds $attempt
+  }}
 }} catch {{
-  $_ | Out-String | Add-Content -LiteralPath ($installer + '.update.log') -Encoding UTF8
+  $detail = (Get-Date -Format o) + ' ' + $_.Exception.Message
+  Add-Content -LiteralPath ($installer + '.update.log') -Value $detail -Encoding UTF8 -ErrorAction SilentlyContinue
+  $message = '自动更新失败，安装包已保留。' + [Environment]::NewLine + $installer + [Environment]::NewLine + $detail
+  (New-Object -ComObject WScript.Shell).Popup($message, 0, 'HelM 更新失败', 16) | Out-Null
   exit 1
 }}
 "#,
@@ -777,7 +786,7 @@ try {{
 
 #[cfg(target_os = "windows")]
 fn windows_update_installer_args() -> &'static str {
-    "/S /R"
+    "/S /UPDATE /R"
 }
 
 fn validate_http_url(value: &str) -> AppResult<&str> {
@@ -1147,21 +1156,35 @@ mod tests {
     fn windows_updater_confirms_exit_before_installing_and_preserves_restart_args() {
         // Exercise the actual PowerShell script against only processes created by
         // this test. Cover both graceful exit and the bounded forced-exit path.
-        for (delay, force) in [(1, false), (20, true)] {
+        for (delay, force, code, final_code, attempts) in [
+            (1, false, 0, 0, 1),
+            (20, true, 0, 0, 1),
+            (1, false, 2, 0, 2),
+            (1, false, 2, 2, 3),
+            (1, false, 1, 1, 1),
+        ] {
             let root = tempdir().unwrap();
             let installer = root.path().join("mock setup.cmd");
             let marker = root.path().join("installed.txt");
             std::fs::write(
                 &installer,
                 format!(
-                    "@echo off\r\necho %1 %2 > \"{}\"\r\nexit /b 0\r\n",
-                    marker.display()
+                    "@echo off\r\nset result={code}\r\nif exist \"{0}\" set result={final_code}\r\necho %1 %2 %3 >> \"{0}\"\r\nexit /b %result%\r\n",
+                    marker.display(),
                 ),
             )
             .unwrap();
             let mut script = windows_update_script(&installer, 0, 0)
                 .replace("$currentPid = 0", "$currentPid = $owned.Id")
-                .replace("-eq 0", "-eq $ownedStarted");
+                .replace("ToFileTimeUtc() -eq 0", "ToFileTimeUtc() -eq $ownedStarted")
+                .replace(
+                    "Start-Sleep -Seconds $attempt",
+                    "Start-Sleep -Milliseconds 50",
+                )
+                .replace(
+                    "(New-Object -ComObject WScript.Shell).Popup",
+                    "# suppress popup ",
+                );
             if force {
                 script = script.replace("WaitForExit(30000)", "WaitForExit(100)");
             }
@@ -1180,13 +1203,25 @@ try {{ {script} }} finally {{ if (-not $owned.HasExited) {{ $owned.Kill(); $owne
                 .creation_flags(CREATE_NO_WINDOW)
                 .output()
                 .unwrap();
-            assert!(
+            assert_eq!(
                 result.status.success(),
+                final_code == 0,
                 "{}; {:?}",
                 String::from_utf8_lossy(&result.stderr),
                 std::fs::read_to_string(format!("{}.update.log", installer.display()))
             );
-            assert_eq!(std::fs::read_to_string(marker).unwrap().trim(), "/S /R");
+            let invocations = std::fs::read_to_string(marker).unwrap();
+            assert_eq!(invocations.lines().count(), attempts);
+            assert!(invocations
+                .lines()
+                .all(|line| line.trim() == "/S /UPDATE /R"));
+            let log = root.path().join("mock setup.cmd.update.log");
+            assert_eq!(log.exists(), final_code != 0);
+            if final_code != 0 {
+                assert!(std::fs::read_to_string(log).unwrap().contains(&format!(
+                    "Installer exit code {final_code}, attempts: {attempts}"
+                )));
+            }
         }
     }
 }
